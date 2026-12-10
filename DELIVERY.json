@@ -1,0 +1,25 @@
+{
+  "product": "SYNAPSE",
+  "version": "0.1.0-source",
+  "platform": "iOS 17+ / SwiftUI",
+  "delivery": "Source project, not a compiled IPA",
+  "verified": {
+    "swiftSyntaxFiles": 25,
+    "sgoBridgeTestsPassed": 7,
+    "projectAndAssets": true
+  },
+  "notYetVerified": [
+    "Compilation with Xcode and Apple SDKs",
+    "15 authored XCTest tests on iOS Simulator",
+    "Rendered UI on an iPhone",
+    "Actual SGO 73 login through ESIA with the user's account",
+    "Live provider API call with the user's key",
+    "Signed device installation and App Group provisioning"
+  ],
+  "knownScopeLimits": [
+    "Homework completion is local; no SGO write-back or website modification",
+    "No complete built-in corpus of all textbooks",
+    "No guaranteed 15-minute background execution or push backend",
+    "iCloud backup uses a user-selected Files folder, not CloudKit multi-device merge"
+  ]
+}

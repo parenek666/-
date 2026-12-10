@@ -1,0 +1,194 @@
+import SwiftUI
+import EventKit
+import UniformTypeIdentifiers
+
+struct ProfileView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var exportURL: URL?
+    @State private var restore = false
+    @State private var restoreURL: URL?
+    @State private var confirmRestore = false
+    @State private var folder = false
+    @State private var autoFolder = false
+    @State private var restoreFolder = false
+    var body: some View {
+        Screen {
+            GlowTitle(text: store.data.preferences.name.isEmpty ? "Это твой\nмир." : "Привет,\n" + store.data.preferences.name + ".")
+            NavigationLink { ThemeSettingsView() } label: { GlassCard { Label("Внешний вид", systemImage: "paintpalette").font(.synapse(20, .bold)); Text("\(store.data.preferences.theme.rawValue) · \(store.data.preferences.form.rawValue)").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
+            NavigationLink { AISettingsView() } label: { GlassCard { Label("Искусственный интеллект", systemImage: "sparkles").font(.synapse(20, .bold)); Text("\(store.tokensToday) / \(store.data.preferences.dailyTokenLimit) токенов сегодня").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
+            NavigationLink { SGOSettingsView() } label: { GlassCard { Label("СГО 73", systemImage: "building.2").font(.synapse(20, .bold)); Text(store.data.school.message).font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
+            NavigationLink("Автоматизация и уведомления", destination: AutomationSettingsView())
+            NavigationLink("Календарь и личное время", destination: CalendarSettingsView())
+            GlassCard {
+                Text("Хранение и резервные копии").font(.synapse(19, .bold))
+                Text("Данные и файлы хранятся на iPhone. Секреты — в Keychain. Выбери папку в iCloud Drive для копии файлов и базы.").font(.synapse(12)).foregroundStyle(.secondary)
+                Button("Скопировать в iCloud Drive / папку", systemImage: "icloud.and.arrow.up") { folder = true }
+                Button("Выбрать папку автокопии", systemImage: "folder.badge.gearshape") { autoFolder = true }
+                Toggle("Автокопия после изменений", isOn: $store.data.preferences.cloudBackup).onChange(of: store.data.preferences.cloudBackup) { _, _ in store.save() }
+                if !store.backupStatus.isEmpty { Text(store.backupStatus).font(.caption) }
+                Button("Восстановить папку с файлами", systemImage: "folder") { restoreFolder = true }
+                Button("Экспортировать базу JSON", systemImage: "square.and.arrow.up") { do { exportURL = try Disk.export(store.data) } catch { store.notice = error.localizedDescription } }
+                if let exportURL { ShareLink("Поделиться резервной копией", item: exportURL) }
+                Button("Восстановить базу JSON", systemImage: "arrow.clockwise") { restore = true }
+                Text("Экспорт базы не включает ключи, сессию СГО и сами файлы. Копия в папку включает оригиналы.").font(.synapse(11)).foregroundStyle(.secondary)
+            }
+            Button("Повторить первый запуск") { store.updatePreferences { $0.onboarded = false } }
+            Text("SYNAPSE 0.1 · личный клиент. Неофициальная интеграция СГО; доступность зависит от портала и авторизации.").font(.synapse(11)).foregroundStyle(.secondary)
+        }.navigationTitle("Профиль").navigationBarTitleDisplayMode(.inline)
+            .fileImporter(isPresented: $restore, allowedContentTypes: [.json]) { result in do { restoreURL = try result.get(); confirmRestore = true } catch { store.notice = error.localizedDescription } }
+            .confirmationDialog("Заменить текущую базу выбранной копией?", isPresented: $confirmRestore) { Button("Восстановить", role: .destructive) { do { if let restoreURL { try store.restore(restoreURL) } } catch { store.notice = error.localizedDescription } } }
+            .fileImporter(isPresented: $folder, allowedContentTypes: [.folder]) { result in
+                do {
+                    let url = try result.get(); let granted = url.startAccessingSecurityScopedResource(); defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                    let dest = url.appendingPathComponent("SYNAPSE-" + ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-"), isDirectory: true)
+                    try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+                    try JSONEncoder().encode(store.data).write(to: dest.appendingPathComponent("data.json"), options: .atomic)
+                    for m in store.data.materials { if let source = Disk.materialURL(m), let filename = m.filename, FileManager.default.fileExists(atPath: source.path) { try FileManager.default.copyItem(at: source, to: dest.appendingPathComponent(filename)) } }
+                    store.notice = "Резервная копия базы и файлов сохранена. iCloud загрузит её при доступной сети."
+                } catch { store.notice = error.localizedDescription }
+            }
+            .fileImporter(isPresented: $autoFolder, allowedContentTypes: [.folder]) { result in
+                do { try CloudBackup.selectFolder(result.get()); store.updatePreferences { $0.cloudBackup = true }; store.notice = "Автокопия включена. Если выбрана папка iCloud Drive, загрузку в облако выполняет iOS." }
+                catch { store.notice = error.localizedDescription }
+            }
+            .fileImporter(isPresented: $restoreFolder, allowedContentTypes: [.folder]) { result in
+                do {
+                    let recovered = try CloudBackup.restoreFolder(result.get())
+                    _ = try Disk.export(store.data); store.data = recovered; store.data.school = SGOConnection(); store.data.preferences.cloudBackup = false; store.save(); store.notice = "База и файлы восстановлены. Подключи СГО и ИИ заново при необходимости."
+                } catch { store.notice = error.localizedDescription }
+            }
+    }
+}
+struct ThemeSettingsView: View {
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        ZStack { Atmosphere(); Form {
+            Section { GlowTitle(text: "Твой цвет.\nТвоя форма.", size: 31); Text("18:42").font(.synapse(54, .bold)).modifier(DeepGlow(color: Color(hex: store.data.preferences.primaryHex), intensity: store.data.preferences.textGlow)) }.listRowBackground(Color.clear)
+            Section("Тема") {
+                Picker("Направление", selection: Binding(get: { store.data.preferences.theme }, set: { v in store.updatePreferences { $0.apply(v) } })) { ForEach(ThemePreset.allCases) { Text($0.rawValue).tag($0) } }
+                Picker("Форма фона", selection: $store.data.preferences.form) { ForEach(BackgroundForm.allCases) { Text($0.rawValue).tag($0) } }
+                TextField("Основной цвет HEX", text: $store.data.preferences.primaryHex).textInputAutocapitalization(.characters)
+                TextField("Второй цвет HEX", text: $store.data.preferences.secondaryHex).textInputAutocapitalization(.characters)
+                Text("Сила фонового света"); Slider(value: $store.data.preferences.atmosphere, in: 0...1)
+                Text("Deep glow текста"); Slider(value: $store.data.preferences.textGlow, in: 0...1)
+            }
+            Section("Интерфейс") {
+                Picker("Кнопка добавления", selection: $store.data.preferences.layout) { ForEach(CaptureLayout.allCases) { Text($0.rawValue).tag($0) } }
+                Toggle("Жирные заголовки", isOn: $store.data.preferences.boldText)
+                Toggle("Плавное движение фона", isOn: $store.data.preferences.motion)
+            }
+            Section { Text("NOIR и MIST — минимализм. Цвета и форма фона не меняют данные. При включённом в iOS «Уменьшении движения» анимация отключается.").font(.caption).foregroundStyle(.secondary) }
+        }.scrollContentBackground(.hidden) }.navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline).onDisappear { store.save() }
+    }
+}
+struct AISettingsView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var key = ""
+    @State private var showKey = false
+    @State private var testing = false
+    @State private var subject = "Алгебра"
+    @State private var instructions = ""
+    @State private var level = "Школьный, объяснять по шагам"
+    var body: some View {
+        Form {
+            Section("API · OpenAI-совместимый") {
+                TextField("HTTPS API base URL", text: $store.data.preferences.apiBase).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                if showKey { TextField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                else { SecureField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                Toggle("Показать ключ", isOn: $showKey)
+                TextField("Точный ID модели", text: $store.data.preferences.model).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("Ключ отправляется только на указанный тобой API-адрес. Используй адрес своего провайдера и поддерживаемую модель Chat Completions.").font(.caption)
+                Button("Сохранить ключ") { saveKey() }
+                Button(testing ? "Проверяем…" : "Проверить подключение") {
+                    guard saveKey() else { return }; testing = true
+                    Task { defer { testing = false }; do {
+                        let r = try await AIService.shared.complete(messages: [["role":"user", "content":"Ответь одним словом: подключено"]], preferences: store.data.preferences, usedToday: store.tokensToday)
+                        store.data.usage.append(r.usage); store.save(); store.notice = "Подключение работает: " + r.text
+                    } catch { store.notice = error.localizedDescription } }
+                }.disabled(testing || store.aiBusy)
+                Button("Удалить ключ", role: .destructive) { Vault.delete("ai-key"); key = "" }
+            }
+            Section("Контроль") {
+                Toggle("Передавать выбранные задания и школьный контекст ИИ", isOn: $store.data.preferences.sendSchoolContext)
+                Stepper("Дневной лимит: \(store.data.preferences.dailyTokenLimit)", value: $store.data.preferences.dailyTokenLimit, in: 1000...200000, step: 1000)
+                Text("Использовано сегодня: \(store.tokensToday). Это токены, не стоимость; цены зависят от провайдера.")
+                Toggle("Готовить новые ДЗ сразу", isOn: $store.data.preferences.autoSolve)
+            }
+            Section("По предмету и учителю") {
+                TextField("Предмет", text: $subject)
+                TextField("Уровень ответа", text: $level, axis: .vertical)
+                TextField("Требования учителя", text: $instructions, axis: .vertical).lineLimit(3...7)
+                Button("Загрузить настройки предмета") { instructions = store.data.preferences.teacherInstructions[subject] ?? ""; level = store.data.preferences.subjectLevels[subject] ?? "Школьный, объяснять по шагам" }
+                Button("Сохранить требования") { store.updatePreferences { $0.teacherInstructions[subject] = instructions; $0.subjectLevels[subject] = level } }
+            }
+            Section("Подробная статистика") { ForEach(store.data.usage.reversed()) { u in VStack(alignment: .leading) { Text(u.model); Text("\(u.date.formatted()) · вход \(u.input) · выход \(u.output)").font(.caption).foregroundStyle(.secondary) } } }
+        }.navigationTitle("Искусственный интеллект").onAppear { key = Vault.read("ai-key") ?? "" }.onDisappear { store.save(); store.startAutomation() }
+    }
+    @discardableResult private func saveKey() -> Bool {
+        do { let value = key.trimmingCharacters(in: .whitespacesAndNewlines); guard !value.isEmpty else { throw SynapseError.message("Вставь API-ключ") }; try Vault.save(value, key: "ai-key"); store.save(); return true }
+        catch { store.notice = error.localizedDescription; return false }
+    }
+}
+struct SGOSettingsView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var browser = false
+    var body: some View {
+        Form {
+            Section("Сетевой город · Ульяновская область") {
+                Text("sgo.cit73.ru").font(.headline)
+                Text("Войди через Госуслуги на официальном сайте. После входа открой дневник, чтобы SYNAPSE обнаружил школьную сессию. Пароль Госуслуг приложение не читает и не хранит.")
+                Button("Войти через Госуслуги", systemImage: "person.badge.key") { browser = true }
+                Button(store.busy ? "Синхронизация…" : "Обновить расписание и ДЗ", systemImage: "arrow.triangle.2.circlepath") { Task { await store.syncSchool() } }.disabled(store.busy)
+                Text(store.data.school.message).font(.caption)
+                if let date = store.data.school.lastSync { Text("Последняя синхронизация: " + date.formatted()).font(.caption) }
+            }
+            if store.students.count > 1 { Section("Ученик") { ForEach(store.students) { student in Button { store.data.school.studentID = student.id; store.save(); Task { await store.syncSchool() } } label: { HStack { Text(student.name); Spacer(); if store.data.school.studentID == student.id { Image(systemName: "checkmark") } } } } } }
+            Section("Время") { TextField("Часовой пояс IANA", text: $store.data.preferences.timeZoneID).textInputAutocapitalization(.never); Button("Ульяновск · Europe/Ulyanovsk") { store.updatePreferences { $0.timeZoneID = "Europe/Ulyanovsk" } }; Text("Время СГО интерпретируется в выбранном часовом поясе. Проверь его перед первой синхронизацией.").font(.caption) }
+            Section { Text("Это неофициальный клиент. Если Госуслуги запретят встроенный браузер или портал изменит API, потребуется обновление интеграции. Сохранённые уроки и ДЗ доступны без сети.").font(.caption); Button("Отключить СГО и удалить сессию", role: .destructive) { Task { await store.disconnectSchool() } } }
+        }.navigationTitle("СГО 73").onDisappear { store.save() }
+            .sheet(isPresented: $browser) { NavigationStack { SchoolBrowser(connected: { browser = false; Task { await store.syncSchool() } }, error: { store.notice = $0 }).navigationTitle("sgo.cit73.ru · официальный вход").navigationBarTitleDisplayMode(.inline).toolbar { Button("Закрыть") { browser = false } } } }
+    }
+}
+struct AutomationSettingsView: View {
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        Form {
+            Section("Личное") { TextField("Твоё имя", text: $store.data.preferences.name); Stepper("Начинать проверку ДЗ в \(store.data.preferences.studyStartHour):00", value: $store.data.preferences.studyStartHour, in: 12...23) }
+            Section("Автоматизация") { Picker("Запрашивать обновление", selection: $store.data.preferences.refreshMinutes) { Text("15 минут").tag(15); Text("30 минут").tag(30) }; Toggle("Готовить новое ДЗ сразу", isOn: $store.data.preferences.autoSolve); Text("В открытом приложении обновление выполняется по таймеру. В фоне iOS сама назначает время и может отложить проверку. Без действующей сессии СГО нужен повторный вход.").font(.caption) }
+            Section("Уведомления") {
+                Toggle("Утренний брифинг в 7:30", isOn: $store.data.preferences.morningBrief)
+                Stepper("Общий дайджест в \(store.data.preferences.afterSchoolHour):00", value: $store.data.preferences.afterSchoolHour, in: 12...22)
+                Button("Разрешить и сохранить уведомления") {
+                    Task {
+                        do {
+                            let allowed = try await SystemServices.notifications()
+                            if allowed { try await SystemServices.scheduleBriefs(store.data); store.notice = "Уведомления настроены" }
+                            else { store.notice = "Уведомления отключены. Разреши их в настройках iPhone." }
+                        } catch { store.notice = error.localizedDescription }
+                    }
+                }
+            }
+            Section("Экран блокировки / Dynamic Island") {
+                Toggle("Обновлять Live Activity при открытом приложении", isOn: $store.data.preferences.liveActivities)
+                Button("Показать текущий урок") { Task { do { store.updatePreferences { $0.liveActivities = true }; try await SystemServices.liveLesson(SchoolClock.current(store.effectiveLessons, at: Date()), next: SchoolClock.next(store.effectiveLessons, at: Date())) } catch { store.notice = error.localizedDescription } } }
+                Text("Таймер идёт на экране блокировки даже после сворачивания. Для автоматической смены урока приложение должно получить время выполнения от iOS. Виджет «Фото» открывает добавление.").font(.caption)
+            }
+        }.navigationTitle("Автоматизация").onDisappear { store.save(); SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes); store.startAutomation() }
+    }
+}
+struct CalendarSettingsView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var calendars: [EKCalendar] = []
+    var body: some View {
+        Form {
+            Section { Text("Добавь аккаунт Google в Настройки iPhone → Календарь → Учётные записи. Здесь появятся его календари; SYNAPSE использует системную синхронизацию."); Button("Разрешить доступ и загрузить календари") { Task { do { calendars = try await SystemServices.calendars() } catch { store.notice = error.localizedDescription } } } }
+            Section("Календарь для плана") { ForEach(calendars, id: \.calendarIdentifier) { c in Button { store.updatePreferences { $0.calendarID = c.calendarIdentifier } } label: { HStack { Text(c.title); Spacer(); if store.data.preferences.calendarID == c.calendarIdentifier { Image(systemName: "checkmark") } } } } }
+            Section { Button("Учесть события выбранного календаря на сегодня") {
+                guard let cal = calendars.first(where: { $0.calendarIdentifier == store.data.preferences.calendarID }) else { store.notice = "Сначала выбери календарь"; return }
+                let c = SchoolClock.calendar(store.data.preferences.timeZoneID); let day = c.startOfDay(for: Date()); let end = c.date(byAdding: .day, value: 1, to: day)!
+                let events = SystemServices.eventStore.events(matching: SystemServices.eventStore.predicateForEvents(withStart: day, end: end, calendars: [cal])).filter { $0.url?.scheme != "synapse" }
+                for e in events { if !store.data.personal.contains(where: { $0.calendarEventID == e.eventIdentifier }) { store.data.personal.append(PersonalBlock(title: e.title ?? "Занято", start: e.startDate, end: e.endDate, calendarEventID: e.eventIdentifier)) } }; store.save(); store.notice = "События учтены в личном времени"
+            } }
+        }.navigationTitle("Календарь")
+    }
+}

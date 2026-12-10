@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="283.517" height="311.981" viewBox="0 0 283.517 311.981" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="synapse-symbol">
+<path id="upper-crescent" d="M274.346 54.3352C239.307 10.9173 181.417 -5.84053 125.049 1.77666C48.8776 10.9173 -2.91926 54.3352 0.127614 106.132C3.17449 144.218 48.8776 161.738 115.909 170.117L160.85 132.031C109.053 121.367 69.444 112.226 68.6823 90.8978C67.1589 58.9056 107.53 37.5774 156.28 39.8626C201.221 39.8626 243.116 47.4798 274.346 54.3352Z" fill="url(#paint0_linear_0_4)"/>
+<path id="lower-crescent" d="M170.753 140.409C233.214 154.12 282.725 177.734 283.487 219.628C285.01 274.472 227.882 311.034 160.85 311.796C95.3425 314.081 36.6901 295.038 9.26824 259.999C51.1628 272.949 96.1042 277.519 137.999 272.949C185.225 269.14 214.932 250.859 214.171 225.722C213.409 202.87 173.799 190.683 125.811 178.495L170.753 140.409Z" fill="url(#paint1_linear_0_4)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_4" x1="2.78524" y1="24.179" x2="126.637" y2="197.283" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFF9FF"/>
+<stop offset="1" stop-color="#A482FF"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_4" x1="12.0525" y1="164.795" x2="137.317" y2="338.328" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFF9FF"/>
+<stop offset="1" stop-color="#A482FF"/>
+</linearGradient>
+</defs>
+</svg>
