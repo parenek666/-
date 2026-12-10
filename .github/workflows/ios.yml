@@ -1,0 +1,35 @@
+name: Build and test SYNAPSE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: python3 generate_project.py
+      - name: Test JavaScript bridge
+        run: node --test Tests/bridge.test.cjs
+      - name: Select simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for a in d["devices"].values() for x in a if x["name"].startswith("iPhone")))')
+          echo "SIMULATOR_ID=$DEVICE" >> "$GITHUB_ENV"
+      - name: Build and run native tests
+        run: xcodebuild -project SYNAPSE.xcodeproj -scheme Synapse -destination "platform=iOS Simulator,id=$SIMULATOR_ID" CODE_SIGNING_ALLOWED=NO test
+      - name: Build unsigned application
+        run: xcodebuild -project SYNAPSE.xcodeproj -scheme Synapse -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/unsigned/Payload
+          cp -R build/Build/Products/Release-iphoneos/Synapse.app build/unsigned/Payload/
+          cd build/unsigned
+          zip -qr ../../SYNAPSE-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SYNAPSE-unsigned
+          path: SYNAPSE-unsigned.ipa
