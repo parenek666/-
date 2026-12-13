@@ -161,9 +161,8 @@ enum Kind: String {
     }
 }
 
-struct PanelWidget: Widget {
-    let kind: Kind
-    init(_ kind: Kind) { self.kind = kind }
+protocol PanelWidget: Widget { var kind: Kind { get } }
+extension PanelWidget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind.rawValue, provider: Provider()) { entry in
             Panel(kind: kind, e: entry)
@@ -171,21 +170,30 @@ struct PanelWidget: Widget {
     }
 }
 
+struct AgendaPanel: PanelWidget { let kind = Kind.agenda }
+struct LoadPanel: PanelWidget { let kind = Kind.load }
+struct NextPanel: PanelWidget { let kind = Kind.next }
+struct CameraPanel: PanelWidget { let kind = Kind.camera }
+struct FocusPanel: PanelWidget { let kind = Kind.focus }
+struct DashboardPanel: PanelWidget { let kind = Kind.dashboard }
+struct AddPanel: PanelWidget { let kind = Kind.add }
+struct SchoolPanel: PanelWidget { let kind = Kind.school }
+struct TasksPanel: PanelWidget { let kind = Kind.tasks }
 struct MorePanels: WidgetBundle {
     var body: some Widget {
-        PanelWidget(.agenda)
-        PanelWidget(.load)
-        PanelWidget(.next)
-        PanelWidget(.camera)
-        PanelWidget(.focus)
+        AgendaPanel()
+        LoadPanel()
+        NextPanel()
+        CameraPanel()
+        FocusPanel()
     }
 }
 @main struct SynapseWidgetBundle: WidgetBundle {
     var body: some Widget {
-        PanelWidget(.dashboard)
-        PanelWidget(.add)
-        PanelWidget(.school)
-        PanelWidget(.tasks)
+        DashboardPanel()
+        AddPanel()
+        SchoolPanel()
+        TasksPanel()
         MorePanels().body
         LiveLessonWidget()
         LiveFocusWidget()
