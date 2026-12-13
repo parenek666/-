@@ -29,6 +29,20 @@ final class MotionTests: XCTestCase {
         p.wallIndex = 36
         XCTAssertTrue((0..<20).contains(p.activeWall))
     }
+    @MainActor func testDiaryModeKeepsSceneAndMapsShortcuts() throws {
+        var p = Preferences()
+        p.selectScene(20)
+        p.diaryMode = true
+        var restored = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
+        XCTAssertEqual(restored.skin, .mist)
+        XCTAssertEqual(DiaryShell.index(-1), 0)
+        XCTAssertEqual(DiaryShell.index(4), 1)
+        XCTAssertEqual(DiaryShell.index(1), 2)
+        restored.diaryMode = false
+        XCTAssertEqual(restored.skin, .prism)
+        XCTAssertEqual(restored.activeScene, 20)
+        XCTAssertLessThan(MotionEngine.delay(6), 0.1)
+    }
     func testAccessiblePresentation() {
         var p = Preferences()
         XCTAssertFalse(MotionEngine.allowed(p, true))

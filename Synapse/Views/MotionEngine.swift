@@ -61,34 +61,12 @@ enum MotionEngine {
         }
     }
 
-    static func delay(_ index: Int) -> Double { Double(min(6, max(0, index))) * 0.041 }
+    static func delay(_ index: Int) -> Double { Double(min(6, max(0, index))) * 0.016 }
     static func allowed(_ p: Preferences, _ reduced: Bool) -> Bool { p.motion && !reduced && !p.quiet }
     static func fraction(_ progress: Double, rank: Double, spread: Double) -> Double {
         min(1, max(0, (progress - rank * spread) / (1 - spread)))
     }
-    static func route(_ tab: Int) -> AnyTransition {
-        let start: AnyTransition
-        let end: AnyTransition
-        switch tab {
-        case 1:
-            start = .offset(x: -16, y: 6)
-            end = .scale(scale: 0.79, anchor: .leading).combined(with: .offset(x: -72, y: 0))
-        case 2:
-            start = .scale(scale: 1.035, anchor: .bottomLeading)
-            end = .offset(x: -38, y: 86).combined(with: .scale(scale: 0.81, anchor: .bottomLeading))
-        case 3:
-            start = .scale(scale: 0.93, anchor: .bottomTrailing)
-            end = .scale(scale: 0.76, anchor: .bottomTrailing).combined(with: .offset(x: 45, y: 45))
-        case 4:
-            start = .offset(x: 23, y: 0)
-            end = .offset(x: 90, y: -16).combined(with: .scale(scale: 0.86, anchor: .trailing))
-        default:
-            start = .scale(scale: 0.97, anchor: .top)
-            end = .scale(scale: 0.85, anchor: .top).combined(with: .offset(x: 0, y: 32))
-        }
-        return .asymmetric(insertion: start.combined(with: .opacity), removal: end.combined(with: .opacity))
-    }
-    static let response = Animation.spring(duration: 0.58, bounce: 0.13)
+    static let response = Animation.spring(duration: 0.36, bounce: 0.045)
     static let number = Animation.spring(duration: 0.53, bounce: 0.18)
 }
 
@@ -147,19 +125,19 @@ private struct Arrival: ViewModifier {
     let index: Int
     let row: Bool
     func body(content: Content) -> some View {
-        let enabled = MotionEngine.allowed(store.data.preferences, reduced)
+        let enabled = MotionEngine.allowed(store.data.preferences, reduced) && !store.data.preferences.diary
         let atStart = enabled && !entered
         let e = stage.entry
-        let strength: CGFloat = row ? 0.57 : 1
-        let anim = Animation.spring(duration: e.duration, bounce: stage == .focus ? 0.22 : 0.12)
+        let strength: CGFloat = row ? 0.43 : 0.32
+        let anim = Animation.spring(duration: min(0.39, e.duration * 0.54), bounce: 0.065)
             .delay(MotionEngine.delay(index))
         content
-            .opacity(atStart ? (row ? 0.55 : 0.76) : 1)
-            .scaleEffect(atStart ? (row ? 0.99 : e.scale) : 1, anchor: .top)
+            .opacity(atStart ? (row ? 0.78 : 0.94) : 1)
+            .scaleEffect(atStart ? (row ? 0.995 : 1) : 1, anchor: .top)
             .modifier(TravelStrain(progress: atStart ? 0 : 1, x: e.x,
                                     y: e.y + (row ? 8 : stage == .focus ? 1 : 0),
-                                    power: row ? 0.048 : 0.022))
-            .rotation3DEffect(.degrees(atStart && !row ? e.angle : 0),
+                                    power: row ? 0.018 : 0.002))
+            .rotation3DEffect(.degrees(atStart && row ? e.angle * 0.3 : 0),
                               axis: (x: 1, y: 0.24, z: 0), anchor: .top, perspective: 0.26)
             .offset(x: atStart ? e.x * strength : 0, y: atStart ? (e.y + (row ? 8 : 0)) * strength : 0)
             .animation(enabled ? anim : nil, value: entered)
@@ -286,7 +264,7 @@ struct MotionText: View {
         .onAppear {
             guard enabled else { progress = 1; return }
             if !spoken && !text.isEmpty && text.count <= 64 { AudioManager.shared.play("text") }
-            withAnimation(.linear(duration: effect == .type ? 0.82 : 0.73)) { progress = 1 }
+            withAnimation(.linear(duration: effect == .type ? 0.40 : 0.32)) { progress = 1 }
         }
         .onChange(of: enabled) { _, allow in
             if !allow { progress = 1 }

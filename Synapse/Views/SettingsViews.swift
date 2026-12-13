@@ -13,12 +13,15 @@ struct ProfileView: View {
     @State private var restoreFolder = false
     var body: some View {
         Screen(.profile) {
-            Masthead(name: "Профиль")
             GlowTitle(text: store.data.preferences.name.isEmpty ? "Настройки" : store.data.preferences.name)
             Button {
-                store.tab = -1
+                store.setDiary(!store.data.preferences.diary)
             } label: {
-                Label("Главный экран · \(Preferences.sceneNames[store.data.preferences.activeScene])", systemImage: "circle.hexagongrid")
+                if store.data.preferences.diary {
+                    Label("Вернуть главный экран", systemImage: "circle.hexagongrid")
+                } else {
+                    Label("СГО · нижние вкладки", systemImage: "rectangle.bottomthird.inset.filled")
+                }
             }
             NavigationLink { ThemeSettingsView() } label: { SectionBlock { Label("Внешний вид", systemImage: "paintpalette").font(.synapse(20, .bold)); Text("\(store.data.preferences.theme.rawValue) · \(store.data.preferences.form.rawValue)").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(InkPress()).motionRow(.profile, 1)
             NavigationLink { AISettingsView() } label: { SectionBlock { Label("Искусственный интеллект", systemImage: "sparkles").font(.synapse(20, .bold)); Text("\(store.tokensToday) / \(store.data.preferences.dailyTokenLimit) токенов сегодня").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(InkPress()).motionRow(.profile, 2)
@@ -184,7 +187,7 @@ struct SGOSettingsView: View {
         Form {
             Section("Сетевой город · Ульяновская область") {
                 Text("sgo.cit73.ru").font(.headline)
-                Text("Войди через Госуслуги на официальном сайте. После входа открой дневник, чтобы SYNAPSE обнаружил школьную сессию. Пароль Госуслуг приложение не читает и не хранит.")
+                Text("Войдите на сайте через Госуслуги и откройте «Дневник». После обновления расписания окно закроется.")
                 Button("Войти через Госуслуги", systemImage: "person.badge.key") { browser = true }
                 Button(store.busy ? "Синхронизация…" : "Обновить расписание и ДЗ", systemImage: "arrow.triangle.2.circlepath") { Task { await store.syncSchool() } }.disabled(store.busy)
                 Text(store.data.school.message).font(.caption)
@@ -194,7 +197,7 @@ struct SGOSettingsView: View {
             Section("Время") { TextField("Часовой пояс IANA", text: $store.data.preferences.timeZoneID).textInputAutocapitalization(.never); Button("Ульяновск · Europe/Ulyanovsk") { store.updatePreferences { $0.timeZoneID = "Europe/Ulyanovsk" } }; Text("Время СГО интерпретируется в выбранном часовом поясе. Проверь его перед первой синхронизацией.").font(.caption) }
             Section { Text("Это неофициальный клиент. Если Госуслуги запретят встроенный браузер или портал изменит API, потребуется обновление интеграции. Сохранённые уроки и ДЗ доступны без сети.").font(.caption); Button("Отключить СГО и удалить сессию", role: .destructive) { Task { await store.disconnectSchool() } } }
         }.motionStage(.editor, index: 2).navigationTitle("СГО 73").onDisappear { store.save() }
-            .sheet(isPresented: $browser) { NavigationStack { SchoolBrowser(connected: { browser = false; Task { await store.syncSchool() } }, error: { store.notice = $0 }).navigationTitle("sgo.cit73.ru · официальный вход").navigationBarTitleDisplayMode(.inline).toolbar { Button("Закрыть") { browser = false } } } }
+            .fullScreenCover(isPresented: $browser) { SchoolLogin() }
     }
 }
 struct AutomationSettingsView: View {

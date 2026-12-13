@@ -570,6 +570,16 @@ body:has(#chooser[open]) #space *,body:has(#chooser[open]) #space *:before{anima
 .ear button:disabled,#audition:disabled{opacity:.36}
 .ear button:active svg{transform:scaleY(.75)}
 @media(max-width:680px){.ear{grid-template-columns:repeat(3,1fr)}}
+#chooser .schoolMode{display:flex;grid-column:1/-1;order:-2;text-align:left;align-items:center;gap:14px;min-height:84px;border-radius:20px;padding:12px 18px;font:700 19px var(--inkfont);background:linear-gradient(112deg,#fff,#e3f0ff);color:#1257bd;letter-spacing:-.4px}
+#chooser .schoolMode small{display:block;color:#455777;font-size:13px;font-weight:550;margin-top:3px;letter-spacing:0}
+#chooser .schoolMode b{margin-left:auto;font-size:26px}
+#chooser .schoolMode:active{transform:scale(.986)}
+#chooser::backdrop{background:#030114a3;backdrop-filter:none}
+#chooser .title{flex-shrink:0}
+#chooser .select{min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+#chooser .x{flex-shrink:0}
+#chooser .wall,#chooser .choice{content-visibility:auto;contain-intrinsic-size:auto 100px}
+body.reading #space *{animation-play-state:paused!important}
 </style>
 </head><body>
 <div id="space">
@@ -1826,6 +1836,10 @@ function geometry(){
  body.classList.toggle('orbit',arc)
  const move=(q,left,top)=>{q.style.left=left+'px';q.style.top=(top+U)+'px'}
  if(intro){x=W/2;y=h*(short?.285:.32);size=Math.min(h*.45,W*.72)}
+ if(mobile&&!intro&&!editing&&date<.35&&dx>W*.22&&dx<W*.78){
+   const safe=62+Math.min(68,Math.max(42,h*.072))*scale
+   date=layout.date=Math.max(date,safe/h)
+ }
  move(beacon,x,y);move($('#dial'),dx,date*h);move($('#brief'),sx,status*h)
  $('#dial').style.scale=scale;beacon.style.setProperty('--size',size+'px')
  tiles.forEach((b,i)=>{
@@ -1883,7 +1897,7 @@ function waypoint(p,i,t){
 const boosts=tiles.map(()=>0)
 const hoverSpeed=new Float32Array(6)
 function drawTiles(now,dt){
- const t=quiet()?1:clamp((now-sceneAt)/(satellites()?1020:1750))
+ const t=quiet()?1:clamp((now-sceneAt)/(satellites()?460:600))
  const target=useLayout()?[1,4,5].includes(useLayout())?stage().pts:layout.pts:layout.arc||mode===6||mode>=14?arrange(mode,phase,W,h,mobile,short).pts:layout.pts
  points=target.map((pt,i)=>{
   let p=waypoint(pt,i,t),b=tiles[i],v=layout.tile
@@ -1931,18 +1945,23 @@ function scene(i,initial=false){
   let dir=i%2?-1:1,after=beacon.getBoundingClientRect(),d1=dial.getBoundingClientRect()
   let mask=['circle(0% at 50% 50%)','inset(48% 0 52% 0)','inset(100% 0 0 0)','ellipse(70% 0% at 50% 0%)','inset(0 100% 0 0)','circle(0% at 50% 48%)','inset(0 0 0 100%)','inset(0 49% 0 51%)','circle(0% at 0% 50%)','ellipse(1% 1% at 50% 100%)','inset(0 0 100% 0)','circle(0% at 80% 80%)'][i%12]
   const end=mask.startsWith('circle')?mask.replace('0%','155%'):mask.startsWith('ellipse')?'ellipse(155% 155% at 50% 50%)':'inset(0 0 0 0)'
-  selectedSky.animate([{clipPath:mask,opacity:.35},{clipPath:end,opacity:1}],{duration:1550,easing:'cubic-bezier(.21,.62,.34,1)'})
-  beacon.animate([{transform:'translate('+(before.x-after.x)+'px,'+(before.y-after.y)+'px) scale(.12) rotate('+dir*80+'deg)',opacity:.1},{transform:'scale(1.05) rotate(-4deg)',opacity:1,offset:.77},{transform:'none'}],{duration:1300,easing:'ease-out'})
-  dial.animate([{transform:'translate('+(d0.x-d1.x)+'px,'+(d0.y-d1.y)+'px) rotateX(55deg)',opacity:.15},{transform:'none',opacity:1}],1120)
+  selectedSky.animate([{clipPath:mask,opacity:.35},{clipPath:end,opacity:1}],{duration:520,easing:'cubic-bezier(.21,.62,.34,1)'})
+  beacon.animate([{transform:'translate('+(before.x-after.x)+'px,'+(before.y-after.y)+'px) scale(.65) rotate('+dir*14+'deg)',opacity:.1},{transform:'scale(1.05) rotate(-4deg)',opacity:1,offset:.77},{transform:'none'}],{duration:510,easing:'cubic-bezier(.22,.74,.3,1)'})
+  dial.animate([{transform:'translate('+(d0.x-d1.x)+'px,'+(d0.y-d1.y)+'px) rotateX(16deg)',opacity:.4},{transform:'none',opacity:1}],440)
   cue(i===20?'eclipse':'land',.95+.015*(i%7))
  }
- if(lastSky)setTimeout(()=>lastSky.remove(),animated?1600:0)
+ if(lastSky)setTimeout(()=>lastSky.remove(),animated?540:0)
  sceneAt=animated?performance.now():-5000
  all('.choice').forEach((q,j)=>q.setAttribute('aria-pressed',i===j))
  oldTime='';tick();sendSkin();if(!(initial&&openNight&&old<0))save('scene',i);if(!initial)post({action:'theme',id:i})
  drawTiles(performance.now(),16);request()
 }
 function sendSkin(){send({mode,kinetic:look.iconMode===1,type:look.type,a:defs[mode][1],b:defs[mode][2],hue:defs[mode][3],name:defs[mode][0],quiet:quiet()})}
+if(bridge){
+ const book=el('button','schoolMode',$('#themeList'))
+ book.innerHTML='<svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="3" width="25" height="30" rx="5"/><path d="M11 4v28M16 11h9M16 16h6"/></svg><span>СГО<small>Светлая тема · вкладки снизу</small></span><b>›</b>'
+ book.onclick=()=>{if(closing)return;drawerMove?.cancel();modal.close();cue('page');post({action:'diary'})}
+}
 defs.forEach(([name,color],i)=>{
  const btn=el('button','choice s'+i,$('.collection'));btn.innerText=name
  btn.style.setProperty('--sw',color)
@@ -2107,7 +2126,7 @@ function runFlight(id,j,back){
  },54)
  const lag=[51,31,42,19,51,39,48,62,69,32][id]
  const rank=([2,4,7,8].includes(id)&&back)?5-j:id===5||id===9?Math.floor(j/2):j
- return node.animate(frames,{duration:back?1170:947,easing:'linear',delay:rank*lag,fill:'both'})
+ return node.animate(frames,{duration:back?445:338,easing:'linear',delay:rank*lag*.32,fill:'both'})
 }
 // A soft wave travels up from below the viewport. Only the small radial texture scales.
 let stopWave=null
@@ -2121,9 +2140,10 @@ function musicWave(commit,full=true){
  center()
  const radius=Math.hypot(H*1.08,W*.51),diameter=radius*2.7
  const sprite=384
- const duration=full?1180:945
+ const duration=full?560:465
  const play=(node,frames,length,delay=0,easing='linear')=>{
-   const a=node.animate(frames,{duration:length,delay,easing,fill:'both'})
+   const rate=cloud.classList.contains('afterglow')?.6:1
+   const a=node.animate(frames,{duration:length*rate,delay:delay*rate,easing,fill:'both'})
    jobs.push(a);return a
  }
  const home=()=>{if(full){changing=false;hub.inert=false;rail.classList.remove('flying');sceneAt=-5000;from=[];drawTiles(performance.now(),16)}request()}
@@ -2222,7 +2242,7 @@ function groupFlight(i){
    jobs.push(flash.animate([{opacity:0,scale:.1},{opacity:.66,scale:.79,offset:.3},{opacity:.29,scale:.9,offset:.58},{opacity:.49,scale:1.12,offset:.69},{opacity:0,scale:1.59}],670))
    motionFX.rebound(id===0?handle:beacon,0,1,.135)
    cue('flash')
- },820)
+ },298)
  Promise.all(jobs.map(finished)).then(()=>{
   if(stopFlight!==interrupt)return
   jobs.slice(0,6).forEach(a=>a.cancel())
@@ -2324,8 +2344,8 @@ function showPage(n){
  modal.scrollTop=0
  if(n!==before&&!quiet()){
   const dx=n>before?25:-25
-  motionFX.fly(pages[n],dx*1.33,3,0,631,{strength:.04,min:.45})
-  Array.from(pages[n].querySelectorAll('button')).slice(0,16).forEach((q,i)=>motionFX.fly(q,dx,7,18*i,599,{min:.48,strength:.084}))
+  motionFX.fly(pages[n],dx*.75,0,0,290,{strength:.04,min:.45})
+  Array.from(pages[n].querySelectorAll('button')).slice(0,16).forEach((q,i)=>motionFX.fly(q,0,7,Math.min(i,8)*9,276,{min:.66,strength:.035}))
  }
 }
 function choose(){
@@ -2334,14 +2354,14 @@ function choose(){
  cancel();refreshRehearse();modal.classList.remove('leaving');modal.showModal();cue('menu');modal.scrollTop=0
  if(quiet())return
  drawerMove?.cancel()
- const sx=clamp(handle.offsetWidth/modal.offsetWidth,.13,.31)
+ const sx=.84
  drawerMove=modal.animate(motionFX.track(t=>{
-   const a=motionFX.springAt(t,9.3,.756),b=motionFX.springAt(clamp((t-.055)/.945),8.65,.704)
-   return {transform:'translateY('+(-29*(1-b))+'px) scale('+mix(sx,1,a)+','+mix(.04,1,b)+')',opacity:Math.min(1,t*6),borderRadius:mix(58,26,b)+'px'}
- },60),{duration:1240,easing:'linear'})
+   const a=motionFX.springAt(t,8.7,.865),b=motionFX.springAt(clamp((t-.055)/.945),8.65,.855)
+   return {transform:'translateY('+(-23*(1-b))+'px) scale('+mix(sx,1,a)+','+mix(.74,1,b)+')',opacity:Math.min(1,t*6),borderRadius:mix(58,26,b)+'px'}
+ },35),{duration:420,easing:'linear'})
  const groups=[$('.title'),...pages[pageIndex].children]
- groups.slice(0,22).forEach((q,i)=>{
-  motionFX.fly(q,(i%3-1)*9,-27,144+Math.min(i,14)*22,757,{strength:.123})
+ groups.slice(0,10).forEach((q,i)=>{
+  motionFX.fly(q,0,-13,28+Math.min(i,8)*13,323,{strength:.043})
  })
 }
 async function shut(action){
@@ -2351,7 +2371,7 @@ async function shut(action){
    const start=getComputedStyle(modal).transform
    drawerMove?.cancel()
    await finished(modal.animate([{transform:start,opacity:1},{transform:'translateY(6px) scale(.993,.987)',offset:.21,opacity:1},
-    {transform:'translateY(-14px) scale(.21,.036)',opacity:.1}],{duration:710,easing:'cubic-bezier(.59,.04,.32,1)'}))
+    {transform:'translateY(-22px) scale(.89,.81)',opacity:0}],{duration:204,easing:'cubic-bezier(.59,.04,.32,1)'}))
  }
  modal.close();closing=false;action?.();request()
 }
@@ -3242,6 +3262,18 @@ async function unfold(kind,r){
 
 async function openItem(i,show,btn){
  if(opened||busy||modal.open||intro||changing||editing)return
+ if(bridge){
+   if(frozen)return
+   const target=rect(btn||tiles[i]),id=order[i]
+   const style=quiet()?-1:look.opening<0?drawFrom(openBag,14,previous):look.opening
+   previous=style
+   stopWave?.();cancel()
+   // Hand off immediately. Only SwiftUI animates the live destination.
+   frozen=true;body.classList.add('reading')
+   post({action:'open',id,style,x:clamp((target.x+target.w/2)/W),y:clamp((target.y+target.h/2)/H)})
+   cue(style===1?'sand':'reveal',.96+.022*id)
+   return
+ }
  inTransit=true;aborted=false;pendingBack=false;body.classList.add("reading");busy=opened=true;active=i;initiator=btn||tiles[i];const r=rect(initiator)
  stopWave?.();cancel();let id=order[i]
  const action=show||(id===5?'focus':'tab'+id)
@@ -3251,9 +3283,6 @@ async function openItem(i,show,btn){
  send({show:action,type:look.type,delay:kind<0?0:kind===1?85:kind<4?155:248})
  sheet.hidden=false;hub.inert=true
  panel.style.pointerEvents='none'
- if(bridge){
-  const n=$('#nativeIcon');n.src=look.pictures[i]||media[icons[id]];$('#nativeLabel').textContent=labels[id];motionFX.text($('#nativeLabel'),[5,0,3,7,9,10][id],180)
- }
  if(kind===0||kind===3){
   panel.style.transformOrigin='center'
   const launch=motionFX.springPanel(panel,r.x+r.w/2-W/2,r.y+r.h/2-H/2,r.w/W,r.h/H,kind===3)
@@ -3268,8 +3297,7 @@ async function openItem(i,show,btn){
  }
  busy=false;inTransit=false;panel.style.pointerEvents=''
  if(pendingBack){pendingBack=false;await closeScreen();return}
- if(bridge){post({action:'open',id});frozen=true}
- else $('#home').focus({preventScroll:true})
+ $('#home').focus({preventScroll:true})
 }
 async function closeScreen(instant=false){
  if(inTransit){pendingBack=true;skipOpening();return}
@@ -3329,7 +3357,7 @@ window.configureScene=data=>{
  const changedWall=Number.isInteger(data.wall)&&data.wall>=-1&&data.wall<36&&data.wall!==wall
  if(changedWall)wall=data.wall
  if((data.mode!==mode||changedWall)&&defs[data.mode])scene(data.mode,true)
- if(!data.showHub)rack.cancel('title');if(data.showHub){frozen=false;if(opened&&!inTransit)closeScreen(true);request()}
+ if(!data.showHub)rack.cancel('title');if(data.showHub){if(frozen)last=0;frozen=false;if(opened&&!inTransit)closeScreen(true);request()}
  else{frozen=true;body.classList.add('reading')}
  if(data.showHub&&!opened)body.classList.remove('reading')
  if(data.choose&&!modal.open)choose()
@@ -3385,7 +3413,7 @@ function preloadMeshes(){
  }
  if('requestIdleCallback' in window)window.requestIdleCallback(next)
 }
-if(sculpt.gpu&&!quiet())setTimeout(preloadMeshes,3200)
+if(!bridge&&sculpt.gpu&&!quiet())setTimeout(preloadMeshes,3200)
 
 </script>
 </body></html>

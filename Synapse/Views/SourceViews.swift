@@ -17,7 +17,6 @@ struct SourcesView: View {
     }
     var body: some View {
         Screen(.inbox) {
-            Masthead(name: "Материалы")
             GlowTitle(text: "Входящие", size: 33)
             TextField("Поиск по тексту и файлам", text: $query).textFieldStyle(.roundedBorder)
             Picker("Показать", selection: $mode) {

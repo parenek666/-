@@ -55,7 +55,7 @@ struct SceneHome: View {
             } else {
                 TimelineView(.everyMinute) { tick in
                     SceneSurface(store: store, date: tick.date, preferences: p,
-                                 visible: store.tab < 0 && !store.showFocus && phase == .active,
+                                 visible: !p.diary && store.tab < 0 && !store.showFocus && phase == .active,
                                  quiet: reduced || p.quiet || !p.motion, failed: $failed)
                 }.id(revision).ignoresSafeArea()
             }
@@ -157,7 +157,14 @@ private struct SceneSurface: UIViewRepresentable {
                 ready = true
                 lastData = nil
                 refresh()
+            case "diary":
+                store.setDiary(true)
             case "open":
+                guard !store.data.preferences.diary, store.tab < 0, !store.showFocus else { return }
+                if let x = data["x"] as? Double, let y = data["y"] as? Double, x.isFinite, y.isFinite {
+                    store.launchPoint = UnitPoint(x: min(1,max(0,x)), y: min(1,max(0,y)))
+                }
+                store.launchStyle = data["style"] as? Int ?? 0
                 guard let id = data["id"] as? Int, (0...5).contains(id) else { return }
                 if id == 5 { store.showFocus = true } else { store.tab = id }
             case "enter": store.enterScene()

@@ -25,10 +25,10 @@ final class SGOService {
     static let base = URL(string: "https://sgo.cit73.ru")!
     private var syncing = false
 
-    func sync(studentID: Int?, zoneID: String, from: Date, to: Date) async throws -> SGOImport {
+    func sync(studentID: Int?, zoneID: String, from: Date, to: Date, candidate: String? = nil) async throws -> SGOImport {
         guard !syncing else { throw SynapseError.message("Синхронизация СГО уже выполняется") }
         syncing = true; defer { syncing = false }
-        guard let token = Vault.read("sgo-at"), !token.isEmpty else { throw SynapseError.message("Сначала войди в СГО 73 через Госуслуги") }
+        guard let token = candidate ?? Vault.read("sgo-at"), !token.isEmpty else { throw SynapseError.message("Сначала войди в СГО 73 через Госуслуги") }
         let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 35
         for cookie in cookies where cookie.domain == Self.host || cookie.domain == "." + Self.host { c.httpCookieStorage?.setCookie(cookie) }

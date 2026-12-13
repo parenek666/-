@@ -89,9 +89,10 @@ final class RebirthTests: XCTestCase {
         sample.preferences.onboarded = true
         sample.homework = [Homework(subject: "Алгебра", text: "Решить квадратные уравнения, № 304–307", due: now.addingTimeInterval(86400))]
         sample.lessons = [Lesson(id: "one", subject: "Геометрия", start: now.addingTimeInterval(-1200), end: now.addingTimeInterval(1500), room: "312", teacher: "А. В. Орлова", origin: "Тест")]
-        for theme in [ThemePreset.obsidian, .porcelain] {
+        for theme in [ThemePreset.obsidian, .porcelain, .mist] {
+            sample.preferences.diaryMode = theme == .mist
             sample.preferences.apply(theme)
-            for tab in 0...6 {
+            for tab in 0...(theme == .mist ? 4 : 6) {
                 let model = AppStore(preview: sample)
                 model.tab = tab
                 if tab == 5 { model.data.preferences.onboarded = false }

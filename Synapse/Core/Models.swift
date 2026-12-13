@@ -69,6 +69,9 @@ struct Preferences: Codable {
     var shortAnswers: Bool?
     var homeWorkFirst: Bool?
     var visibleTabs: [Int]?
+    var diaryMode: Bool?
+    var diary: Bool { diaryMode == true }
+    var skin: ThemePreset { diary ? .mist : theme }
     var sceneIndex: Int?
     var wallIndex: Int?
     var liveActivities = false

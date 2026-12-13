@@ -1,41 +1,54 @@
-// Runs only at sgo.cit73.ru in the user's authenticated WKWebView.
-// It observes the portal's own requests. No credentials or page contents leave this script.
+// Confirm a diary request only after the school portal has accepted it.
+// No forms, login responses, request bodies or identity-provider pages are read.
 (function () {
   'use strict';
-  if (location.protocol !== 'https:' || location.hostname !== 'sgo.cit73.ru' || window.__synapseBridge) return;
+  const origin = 'https://sgo.cit73.ru';
+  if (location.origin !== origin || window.__synapseBridge) return;
   window.__synapseBridge = true;
-  const notify = value => {
-    if (typeof value === 'string' && value.length > 3 && value.length < 4096) {
-      window.webkit?.messageHandlers?.synapseToken?.postMessage({ at: value });
-    }
-  };
-  const isSchool = url => {
-    try { return new URL(url, location.href).origin === 'https://sgo.cit73.ru'; } catch (_) { return false; }
-  };
-  const originalFetch = window.fetch;
+  function diary(url) {
+    if (!url) return false;
+    try {
+      const u = new URL(url, location.href);
+      return u.origin === origin && /^\/webapi\/student\/diary(?:\/init)?\/?$/i.test(u.pathname);
+    } catch { return false; }
+  }
+  function accepted(url, status, value) {
+    if (!diary(url) || !(status >= 200 && status < 300)) return;
+    if (typeof value !== 'string' || value.length < 4 || value.length >= 4096 ||
+        /[\s\x00-\x1f\x7f]|^(?:null|undefined|false)$/i.test(value)) return;
+    window.webkit?.messageHandlers?.synapseToken?.postMessage({ at: value });
+  }
+  const fetch = window.fetch;
   window.fetch = function (input, init) {
-    const url = typeof input === 'string' ? input : input?.url;
-    if (isSchool(url)) {
-      try {
-        const headers = new Headers(init?.headers || input?.headers || {});
-        notify(headers.get('at'));
-      } catch (_) {}
-    }
-    return originalFetch.apply(this, arguments).then(response => {
-      if (isSchool(response.url) && /\/webapi\/(login|auth\/)/.test(response.url)) {
-        response.clone().json().then(data => notify(data?.at)).catch(() => {});
-      }
-      return response;
-    });
+    const response = fetch.apply(this, arguments);
+    if (!diary(input?.url ?? input)) return response;
+    try {
+      const at = new Headers(init?.headers ?? input?.headers).get('at');
+      response.then(r => accepted(r.url, r.status, at)).catch(() => {});
+    } catch {}
+    return response;
   };
-  const originalOpen = XMLHttpRequest.prototype.open;
-  const originalHeader = XMLHttpRequest.prototype.setRequestHeader;
+  const open = XMLHttpRequest.prototype.open;
+  const header = XMLHttpRequest.prototype.setRequestHeader;
+  const contexts = new WeakMap();
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__synapseSchool = isSchool(url);
-    return originalOpen.apply(this, arguments);
+    contexts.delete(this);
+    const result = open.apply(this, arguments);
+    if (diary(url)) {
+      const ctx = {};
+      contexts.set(this, ctx);
+      this.addEventListener('loadend', () => {
+        if (ctx !== contexts.get(this)) return;
+        contexts.delete(this);
+        accepted(this.responseURL, this.status, ctx.at);
+      }, { once: true });
+    }
+    return result;
   };
   XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-    if (this.__synapseSchool && String(name).toLowerCase() === 'at') notify(value);
-    return originalHeader.apply(this, arguments);
+    const result = header.apply(this, arguments);
+    const ctx = contexts.get(this);
+    if (ctx && String(name).toLowerCase() === 'at') ctx.at = value;
+    return result;
   };
 })();

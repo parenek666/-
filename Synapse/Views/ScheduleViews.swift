@@ -15,7 +15,6 @@ struct ScheduleView: View {
     var body: some View {
         let p = store.data.preferences
         Screen(.calendar) {
-            Masthead(name: "Расписание")
             HStack {
                 Button("Назад", systemImage: "chevron.left") { day = cal.date(byAdding: .day, value: -1, to: day) ?? day }.labelStyle(.iconOnly).frame(width: 44, height: 44)
                 Spacer()

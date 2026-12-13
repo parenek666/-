@@ -65,7 +65,7 @@ struct SynapseApp: App {
                     .environment(\.locale, Locale(identifier: "ru_RU"))
                     .environment(\.timeZone, TimeZone(identifier: store.data.preferences.timeZoneID) ?? .current)
                 }
-                .preferredColorScheme(store.data.preferences.theme.light ? .light : .dark)
+                .preferredColorScheme(store.data.preferences.skin.light ? .light : .dark)
                 .onOpenURL { url in
                     guard url.scheme == "synapse" else { return }
                     if url.host == "add" {

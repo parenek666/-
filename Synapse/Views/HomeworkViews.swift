@@ -17,7 +17,6 @@ struct HomeworkView: View {
     }
     var body: some View {
         Screen(.tasks) {
-            Masthead(name: "Задания")
             let limit = cal.date(byAdding: .day, value: [1,2,7][range], to: cal.startOfDay(for: Date())) ?? Date()
             let load = store.pending.filter { !$0.optional && $0.due < limit }
             let minutes = load.reduce(0) { $0 + $1.estimateMinutes }

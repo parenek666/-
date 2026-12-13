@@ -9,6 +9,7 @@ extension Color {
 extension Preferences {
     var sceneHue: Double { let hues: [Double] = [0, -102, 105, 37, -53, 78, 18, -23, -88, -164, 106, 10, 0, 0, 20, -73, -23, 0, 82, -48, 80]; return hues[activeScene] }
     var paper: Color {
+        if diary { return Color(hex: "F5F7FB") }
         switch theme {
         case .prism: return Color(hex: ["100B1B", "061A19", "1D0D09", "1C1021", "061328", "1D0811", "150D23", "121316", "031820", "0A1B11", "1E0806", "0E0824","15171A","101018","150924","001721","0B0B12","141217","160812","080E29","070204"][activeScene])
         case .porcelain: return Color(hex: "F6F2E9")
@@ -19,11 +20,12 @@ extension Preferences {
         }
     }
     var accent: Color {
+        if diary { return Color(hex: "1257BD") }
         let rgb = UInt64(primaryHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted), radix: 16) ?? 0
         let luminance = (0.2126 * Double((rgb >> 16) & 255) + 0.7152 * Double((rgb >> 8) & 255) + 0.0722 * Double(rgb & 255)) / 255
         return Color(hex: primaryHex).mixForContrast(luminance, onLight: theme.light)
     }
-    var contrast: Color { theme.light ? .white : Color(hex: "11140D") }
+    var contrast: Color { skin.light ? .white : Color(hex: "11140D") }
     var quiet: Bool { economy == true || ProcessInfo.processInfo.isLowPowerModeEnabled }
     var gutter: CGFloat { compact == true ? 17 : 23 }
     var gap: CGFloat { compact == true ? 12 : 19 }
@@ -78,7 +80,7 @@ struct Fold: View {
         Canvas { context, size in
             guard p.form != .none, !p.quiet else { return }
             let w = size.width, h = size.height
-            let count = p.theme.light ? 22 : 52
+            let count = p.skin.light ? 22 : 52
             let shading = GraphicsContext.Shading.linearGradient(
                 Gradient(colors: [p.accent.opacity(0.06), Color(hex: p.secondaryHex), p.accent]),
                 startPoint: CGPoint(x: 0, y: h), endPoint: CGPoint(x: w * 0.91, y: h * 0.22))
@@ -90,7 +92,7 @@ struct Fold: View {
                 path.addCurve(to: CGPoint(x: w * 1.05, y: h * (0.02 + a * t)),
                     control1: CGPoint(x: w * (0.42 + phase), y: h * (1.3 - t * 1.3)),
                     control2: CGPoint(x: w * (0.57 + 0.32 * t), y: h * (-0.64 + t * 2.4)))
-                context.stroke(path, with: shading, lineWidth: p.theme.light ? 0.75 : 0.9)
+                context.stroke(path, with: shading, lineWidth: p.skin.light ? 0.75 : 0.9)
             }
         }.opacity(p.atmosphere).accessibilityHidden(true).allowsHitTesting(false)
     }
@@ -227,7 +229,7 @@ struct Atmosphere: View {
         let p = store.data.preferences
         ZStack {
             p.paper
-            if p.theme == .prism && p.form != .none {
+            if p.skin == .prism && p.form != .none {
                 GeometryReader { geo in
                     MovingWall(index: p.activeWall, moving: p.motion && !reduced && !p.quiet && phase == .active)
                         .frame(width: geo.size.width, height: geo.size.height)
@@ -237,8 +239,8 @@ struct Atmosphere: View {
                         .animation(MotionEngine.allowed(p, reduced) ? .easeInOut(duration: 0.84) : nil, value: p.activeWall)
                 }
             }
-            if !p.quiet && p.form != .none {
-                RadialGradient(colors: [Color(hex: p.secondaryHex).opacity(p.atmosphere * (p.theme == .prism ? 0.62 : p.theme == .chromatic ? 0.37 : 0.14)), .clear],
+            if !p.diary && !p.quiet && p.form != .none {
+                RadialGradient(colors: [Color(hex: p.secondaryHex).opacity(p.atmosphere * (p.skin == .prism ? 0.62 : p.skin == .chromatic ? 0.37 : 0.14)), .clear],
                     center: UnitPoint(x: 1.04, y: 0.16), startRadius: 0, endRadius: 370)
             }
         }.ignoresSafeArea().allowsHitTesting(false)
@@ -250,7 +252,7 @@ struct SectionBlock<Content: View>: View {
     let content: Content
     init(@ViewBuilder content: () -> Content) { self.content = content() }
     var body: some View {
-        let animateScroll = MotionEngine.allowed(store.data.preferences, reduced)
+        let animateScroll = !store.data.preferences.diary && MotionEngine.allowed(store.data.preferences, reduced)
         VStack(alignment: .leading, spacing: 10) {
             LinearGradient(colors: [store.data.preferences.accent.opacity(0.55), .secondary.opacity(0.16), .clear],
                            startPoint: .leading, endPoint: .trailing)
@@ -260,9 +262,9 @@ struct SectionBlock<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             .scrollTransition(.interactive, axis: .vertical) { block, phase in
                 block.opacity(animateScroll && !phase.isIdentity ? 0.88 : 1)
-                    .scaleEffect(x: animateScroll && !phase.isIdentity ? 0.976 : 1,
-                                 y: animateScroll && !phase.isIdentity ? 1.015 : 1)
-                    .offset(y: animateScroll ? CGFloat(phase.value) * 9 : 0)
+                    .scaleEffect(x: animateScroll && !phase.isIdentity ? 0.991 : 1,
+                                 y: animateScroll && !phase.isIdentity ? 1.004 : 1)
+                    .offset(y: animateScroll ? CGFloat(phase.value) * 4 : 0)
             }
     }
 }
@@ -273,10 +275,10 @@ struct GlowTitle: View {
     @ScaledMetric(relativeTo: .largeTitle) var scale: CGFloat = 1
     var body: some View {
         let p = store.data.preferences
-        let font: Font = p.theme == .prism
+        let font: Font = p.skin == .prism
             ? .custom(p.boldText ? "Jost-Bold" : "Jost-Regular", fixedSize: size * scale)
-            : .system(size: size * scale, weight: p.boldText ? .bold : .medium, design: p.theme == .porcelain ? .serif : .default)
-        MotionText(text: text, sculpted: p.theme == .prism && !p.quiet).font(font).tracking(-0.8).prismHeading(p)
+            : .system(size: size * scale, weight: p.boldText ? .bold : .medium, design: p.skin == .porcelain ? .serif : .default)
+        MotionText(text: text, sculpted: p.skin == .prism && !p.quiet).font(font).tracking(-0.8).prismHeading(p)
             .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -286,10 +288,10 @@ struct InkPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let enabled = MotionEngine.allowed(store.data.preferences, reduced)
         let down = configuration.isPressed && enabled
-        let spring = Animation.spring(response: down ? 0.24 : 0.45, dampingFraction: down ? 0.84 : 0.61)
+        let spring = Animation.spring(response: down ? 0.17 : 0.31, dampingFraction: down ? 0.9 : 0.74)
         configuration.label
             .opacity(configuration.isPressed ? 0.82 : 1)
-            .scaleEffect(x: down ? 1.014 : 1, y: down ? 0.931 : 1)
+            .scaleEffect(x: down ? 1.006 : 1, y: down ? 0.963 : 1)
             .offset(y: down ? 1.6 : 0)
             .animation(enabled ? spring : nil, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, down in if down { AudioManager.shared.play("tap") } }
@@ -308,13 +310,13 @@ struct PrimaryButton: View {
                 .font(.system(.body, design: .rounded, weight: .bold)).padding(.horizontal, 21).padding(.vertical, 16)
                 .frame(minHeight: 50).foregroundStyle(p.contrast)
                 .background {
-                    if p.theme == .prism {
+                    if p.skin == .prism {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .fill(LinearGradient(colors: [.white, p.accent, p.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LinearGradient(colors: [.white.opacity(0.8), .clear, .white.opacity(0.36)], startPoint: .top, endPoint: .bottom)))
                             .shadow(color: Color(hex: p.secondaryHex).opacity(0.65), radius: 0, y: 3)
                             .shadow(color: p.quiet ? .clear : p.accent.opacity(0.24), radius: 12, y: 6)
-                    } else { RoundedRectangle(cornerRadius: p.theme == .mono ? 2 : 15).fill(p.accent) }
+                    } else { RoundedRectangle(cornerRadius: p.skin == .mono ? 2 : 15).fill(p.accent) }
                 }
         }.buttonStyle(InkPress()).opacity(enabled ? 1 : 0.42).motionUpdate(enabled).motionRow(.editor, 3)
     }
@@ -346,7 +348,7 @@ struct Screen<Content: View>: View {
         let p = store.data.preferences
         ZStack {
             Atmosphere()
-            if p.theme == .prism && !p.quiet {
+            if p.skin == .prism && !p.quiet {
                 RadialGradient(colors: [stage.light.opacity(p.atmosphere * 0.26), .clear],
                                center: .topTrailing, startRadius: 0, endRadius: 335)
                     .ignoresSafeArea().allowsHitTesting(false)
@@ -356,7 +358,7 @@ struct Screen<Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, p.gutter).padding(.top, 14).padding(.bottom, 28)
                     .background {
-                        if p.theme == .prism {
+                        if p.skin == .prism {
                             let panel = RoundedRectangle(cornerRadius: 31, style: .continuous)
                             panel.fill(LinearGradient(colors: [Color(hex: "201F30").opacity(0.56),
                                                                Color(hex: "090A14").opacity(0.85)],
@@ -407,20 +409,20 @@ struct PrismType: TextRenderer {
 
 extension View {
     @ViewBuilder func prismType(_ p: Preferences) -> some View {
-        if p.theme == .prism && !p.quiet {
+        if p.skin == .prism && !p.quiet {
             if #available(iOS 18.0, *) { self.textRenderer(PrismType()) }
             else { self.shadow(color: .black.opacity(0.52), radius: 0, y: 1) }
         } else { self }
     }
     @ViewBuilder func prismHeading(_ p: Preferences) -> some View {
-        if p.theme == .prism && !p.quiet {
+        if p.skin == .prism && !p.quiet {
             self.foregroundStyle(LinearGradient(colors: [.white, p.accent, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .shadow(color: Color(hex: p.secondaryHex).opacity(0.8), radius: 0, y: 2)
                 .shadow(color: Color.black.opacity(0.46), radius: 2, y: 5)
         } else { self }
     }
     @ViewBuilder func prismFace(_ p: Preferences) -> some View {
-        if p.theme == .prism && !p.quiet {
+        if p.skin == .prism && !p.quiet {
             self.foregroundStyle(LinearGradient(colors: [.white, p.accent, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .prismType(p)
                 .shadow(color: Color(hex: p.secondaryHex).opacity(0.8), radius: 0, y: 2)

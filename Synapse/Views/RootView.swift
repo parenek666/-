@@ -17,71 +17,35 @@ struct RootView: View {
             if p.onboarded || !store.enteredScene {
                 ZStack {
                     SceneHome()
-                        .allowsHitTesting(store.tab == -1)
-                    if store.tab >= 0 {
-                        NavigationStack {
-                            Group {
-                                switch store.tab {
-                                case 1: HomeworkView()
-                                case 2: SourcesView()
-                                case 3: ProfileView()
-                                case 4: ScheduleView()
-                                default: TodayView()
-                                }
-                            }
-                            .toolbar(.hidden, for: .navigationBar)
-                        }
-                        .id(store.tab)
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            HStack {
-                                Button {
-                                    store.tab = -1
-                                } label: {
-                                    Label("На главную", systemImage: "chevron.left")
-                                        .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44)
-                                        .background(.thinMaterial, in: Capsule())
-                                }.buttonStyle(InkPress())
-                                Spacer()
-                            }.overlay {
-                                Capsule().fill(Color.secondary.opacity(0.42)).frame(width: 38, height: 4)
-                                    .accessibilityHidden(true).allowsHitTesting(false)
-                            }
-                            .frame(maxWidth: .infinity).contentShape(Rectangle())
-                            .simultaneousGesture(
-                                DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                                    .onChanged { gesture in
-                                        guard MotionEngine.allowed(p, reduced) else { return }
-                                        let dy = max(0, gesture.translation.height)
-                                        pull = 225 * dy / (dy + 260)
-                                    }
-                                    .onEnded { gesture in
-                                        let close = gesture.translation.height > 92 ||
-                                            (gesture.translation.height > 22 && gesture.predictedEndTranslation.height > 174)
-                                        withAnimation(p.transition(reduced)) {
-                                            pull = 0
-                                            if close { store.tab = -1 }
-                                        }
-                                    }
-                            )
-                            .padding(.horizontal, p.gutter).padding(.vertical, 4).background(p.paper)
-                        }
-                        .scaleEffect(x: 1 - pull / 1200, y: 1 - pull / 3500, anchor: .top)
-                        .clipShape(RoundedRectangle(cornerRadius: min(36, pull / 3), style: .continuous))
-                        .offset(y: pull)
-                        .onDisappear { pull = 0 }
-                        .transition(MotionEngine.allowed(p, reduced)
-                            ? MotionEngine.route(store.tab)
-                            : .identity)
+                        .allowsHitTesting(store.tab == -1 && !p.diary)
+                        .accessibilityHidden(p.diary || store.tab >= 0)
+                    if p.diary {
+                        DiaryShell()
+                            .transition(MotionEngine.allowed(p, reduced) ? .notebook : .identity)
+                            .zIndex(2)
+                    } else if store.tab >= 0 {
+                        SectionStack(tab: store.tab, pull: $pull)
+                            .id(store.tab)
+                            .background(p.paper.ignoresSafeArea())
+                            .scaleEffect(x: 1 - pull / 1600, y: 1 - pull / 4300, anchor: .top)
+                            .offset(y: pull)
+                            .transition(MotionEngine.allowed(p, reduced)
+                                ? .launch(point: store.launchPoint, style: store.launchStyle)
+                                : .identity)
+                            .zIndex(1)
                     }
                 }
+                .animation(MotionEngine.allowed(p, reduced) ? .spring(duration: 0.54, bounce: 0.045) : nil, value: p.diary)
             } else { OnboardingView() }
         }
-        .animation(MotionEngine.allowed(p, reduced) ? MotionEngine.response : nil, value: store.tab)
+        .animation(!p.diary && MotionEngine.allowed(p, reduced) ? MotionEngine.response : nil, value: store.tab)
         #if DEBUG
         .overlay(alignment: .bottom) { MotionDiagnostics() }
         #endif
         .onChange(of: store.tab) { old, new in
-            if new < 0 { AudioManager.shared.play("close") }
+            pull = 0
+            if store.data.preferences.diary { AudioManager.shared.play("tab") }
+            else if new < 0 { AudioManager.shared.play("close") }
             else if old >= 0 { AudioManager.shared.play("tab") }
         }
         .onChange(of: store.showChat) { _, open in AudioManager.shared.play(open ? "reveal" : "back") }
@@ -113,48 +77,6 @@ struct RootView: View {
         case 9: store.startFocus(store.pending.first, minutes: 10)
         default: break
         }
-    }
-}
-struct Masthead: View {
-    @AppStorage("synapse.motion.icons") private var iconMode = 1
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @EnvironmentObject var store: AppStore
-    var name: String
-    var body: some View {
-        HStack(spacing: 11) {
-            Button { store.tab = -1 } label: {
-                let p = store.data.preferences
-                if p.theme == .prism, let icon = [0:0,1:2,2:3,3:4,4:1][store.tab] {
-                    if iconMode == 1 {
-                        let glyphs = ["alarm.fill","calendar","checklist","envelope.fill","gearshape.fill","play.fill"]
-                        Image(systemName: glyphs[icon]).font(.system(size: 32, weight: .semibold))
-                            .symbolRenderingMode(.palette).foregroundStyle(p.accent,Color.white)
-                            .symbolEffect(.pulse, options: .repeating, isActive: MotionEngine.allowed(p, reduced))
-                            .frame(width: 55, height: 55)
-                    } else {
-                    Image("Crystal\(icon)").resizable().scaledToFit()
-                        .frame(width: 55, height: 55).lightPass()
-                        .background(Circle().fill(p.accent.opacity(0.11)))
-                        .overlay(Circle().strokeBorder(p.accent.opacity(0.28), lineWidth: 0.75))
-                        .hueRotation(.degrees(p.sceneHue)).shadow(color: p.accent.opacity(0.26), radius: 8)
-                    }
-                } else {
-                    SynapseMark().stroke(p.accent, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
-                        .frame(width: 26, height: 21).frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-            }.buttonStyle(InkPress()).accessibilityLabel("На главную")
-            MotionText(text: name)
-                .font(.system(.title2, design: .rounded, weight: .bold))
-                .tracking(-0.65).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            if store.data.focus != nil {
-                Button("К таймеру", systemImage: "timer") { store.showFocus = true }.labelStyle(.iconOnly).frame(minWidth: 44)
-            }
-            Button { store.showCommands = true } label: {
-                Image(systemName: "magnifyingglass").font(.title3).frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: Circle()).contentShape(Circle())
-            }.buttonStyle(InkPress()).accessibilityLabel("Команды и поиск").foregroundStyle(.primary)
-        }.padding(.horizontal, -7).motionRow(.commands, 1)
     }
 }
 struct Counter: View {
@@ -207,7 +129,6 @@ struct TodayView: View {
             let hour = cal.component(.hour, from: now)
             let priority = tasks.first
             Screen(.today) {
-                Masthead(name: "Synapse")
                 HStack {
                     Text(now, format: .dateTime.weekday(.wide).day().month(.wide)).textCase(.uppercase).motionUpdate(cal.startOfDay(for: now))
                     Spacer()
@@ -304,7 +225,7 @@ struct LessonHero: View {
                 HStack { Text(lesson.start, style: .time); Spacer(); Text(lesson.end, style: .time) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }.background(alignment: .topTrailing) {
-            if p.theme == .prism && p.form != .none && !p.quiet {
+            if p.skin == .prism && p.form != .none && !p.quiet {
                 CrystalArt(index: 0, p: p).frame(width: 132, height: 132)
                     .offset(x: 18, y: 36).opacity(0.42 * p.atmosphere)
             } else {

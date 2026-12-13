@@ -4,7 +4,7 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const source=fs.readFileSync(path.join(__dirname,'../Synapse/Resources/Hub.html'),'utf8').split('<script>')[1].split('</script>')[0]
-function mount(w=393,h=852,quiet=false,hash=''){
+function mount(w=393,h=852,quiet=false,hash='',native=false){
  const lookup=new Map(),storage=new Map(),events=[],frames=new Map(),pictures=[],alarms=new Map()
  let i=0,now=0
  const noop=()=>{}
@@ -49,7 +49,7 @@ function mount(w=393,h=852,quiet=false,hash=''){
  const document={body:query('body'),documentElement:query('html'),hidden:false,querySelector:query,
  querySelectorAll:()=>[],addEventListener:noop,createElement:n=>new Element(n),createElementNS:(ns,n)=>new Element(n),
  createDocumentFragment:()=>new Element('fragment'),createTextNode:()=>new Element('text')}
- const env={document,window:{location:{hash},addEventListener:noop},performance:{now:()=>now},getComputedStyle:()=>({top:'34px',bottom:'38px',transform:'none',scale:'none'}),
+ const env={document,window:{webkit:native?{messageHandlers:{synapse:{postMessage:v=>events.push(v)}}}:null,location:{hash},addEventListener:noop},performance:{now:()=>now},getComputedStyle:()=>({top:'34px',bottom:'38px',transform:'none',scale:'none'}),
  addEventListener:noop,setInterval:noop,devicePixelRatio:1,matchMedia:()=>({addEventListener:noop,matches:quiet}),
  localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,String(v))},setTimeout:f=>{alarms.set(++i,f);return i},clearTimeout:id=>alarms.delete(id),
  requestAnimationFrame:f=>{frames.set(++i,f);return i},cancelAnimationFrame:id=>frames.delete(id)}
@@ -188,3 +188,26 @@ test('sound preview opens the effects page without creating an audio context or 
  assert.equal(storage.has('syn.opened'),false)
 })
 
+
+test('iOS dispatches each page in the tap turn, without waiting for a splash',async()=>{
+ const {module:m,events,env,lookup}=mount(393,852,false,'',true)
+ const show=()=>env.window.configureScene({showHub:true,welcome:false,mode:0,quiet:false})
+ show()
+ for(let style=0;style<14;style++){
+   m.look.opening=style
+   const i=style%6
+   const start=events.length
+   m.openItem(i);m.openItem(i)
+   const commands=events.slice(start).filter(e=>e.action==='open')
+   assert.equal(commands.length,1)
+   assert.equal(commands[0].id,[0,1,2,4,5,3][i])
+   assert.equal(commands[0].style,style)
+   assert.equal(m.opened,false)
+   env.window.configureScene({showHub:false,mode:0})
+   show()
+ }
+ m.choose()
+ lookup.get('#themeList').children.find(e=>e.className==='schoolMode').onclick()
+ assert.equal(events.at(-1).action,'diary')
+ assert.equal(lookup.get('#chooser').open,false)
+})

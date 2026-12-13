@@ -13,7 +13,13 @@ final class AppStore: ObservableObject {
     @Published var students: [SchoolIdentity] = []
     @Published var showCapture = false
     var captureCameraImmediately = false
+    var launchPoint = UnitPoint.center
+    var launchStyle = 0
     @Published var tab = -1
+    func setDiary(_ enabled: Bool) {
+        tab = -1
+        updatePreferences { $0.diaryMode = enabled }
+    }
     @Published var enteredScene = UserDefaults.standard.bool(forKey: "scene.entered")
     func enterScene() {
         enteredScene = true
@@ -222,13 +228,24 @@ final class AppStore: ObservableObject {
         let work = tasks.prefix(6).map { "\(f.string(from: $0.due)) \($0.subject) \($0.text.prefix(200))" }.joined(separator: "; ")
         return "Сейчас \(f.string(from: Date())). Ближайшие уроки \(agenda). ДЗ \(work)"
     }
+    var schoolLoginActive = false
     func syncSchool() async {
-        guard !busy else { return }; busy = true; defer { busy = false }
+        guard !schoolLoginActive, !busy else { return }
+        do { try await importDiary() }
+        catch { data.school.message = error.localizedDescription; notice = error.localizedDescription; save() }
+    }
+
+    // Only commit a new account once the existing diary sync has succeeded.
+    func importDiary(candidate: String? = nil) async throws {
+        guard !busy else { throw SynapseError.message("Идёт обновление. Повторите через несколько секунд.") }
+        busy = true; defer { busy = false }
         do {
             let cal = SchoolClock.calendar(data.preferences.timeZoneID)
             let today = cal.startOfDay(for: Date())
             let end = cal.date(byAdding: .day, value: 13, to: today)!
-            let imported = try await SGOService.shared.sync(studentID: data.school.studentID, zoneID: data.preferences.timeZoneID, from: today, to: end)
+            let imported = try await SGOService.shared.sync(studentID: data.school.studentID, zoneID: data.preferences.timeZoneID, from: today, to: end, candidate: candidate)
+            try Task.checkCancellation()
+            if let candidate { try Vault.save(candidate, key: "sgo-at") }
             students = imported.students
             data.school.studentID = imported.studentID; data.school.yearID = imported.yearID
             data.school.studentName = students.first { $0.id == imported.studentID }?.name ?? ""
@@ -250,7 +267,7 @@ final class AppStore: ObservableObject {
             }
             data.school.lastSync = Date(); data.school.message = "Подключён · \(imported.lessons.count) уроков, \(imported.homework.count) заданий"
             save(); startAutomation()
-        } catch { data.school.message = error.localizedDescription; notice = error.localizedDescription; save() }
+        }
     }
     func disconnectSchool() async {
         Vault.delete("sgo-at"); data.school = SGOConnection(); students = []

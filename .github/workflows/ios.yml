@@ -50,3 +50,10 @@ jobs:
         run: |
           python3 generate_project.py
           bash test-review.sh
+      - name: Save simulator layouts with fixture data
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simulator-layouts
+          path: build/review-*/Screens/**/*.png
+          retention-days: 1
+          if-no-files-found: warn
