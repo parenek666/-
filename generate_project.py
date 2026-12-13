@@ -29,7 +29,7 @@ app_info = {
  'CFBundleExecutable':'$(EXECUTABLE_NAME)', 'CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)',
  'CFBundleInfoDictionaryVersion':'6.0', 'CFBundleName':'$(PRODUCT_NAME)', 'CFBundlePackageType':'APPL',
  'CFBundleShortVersionString':'0.1.0', 'CFBundleVersion':'1', 'LSRequiresIPhoneOS':True,
- 'UILaunchScreen':{}, 'UIAppFonts':['Manrope.ttf'],
+ 'UILaunchScreen':{}, 'CADisableMinimumFrameDurationOnPhone':True, 'UIAppFonts':['Manrope.ttf','Jost_400Regular.ttf','Jost_700Bold.ttf'],
  'NSCameraUsageDescription':'Фото заданий и страниц учебника для добавления в SYNAPSE.',
  'NSPhotoLibraryUsageDescription':'Добавление фотографий заданий и учебников.',
  'NSCalendarsFullAccessUsageDescription':'Планирование учебы и личного времени в выбранном календаре.',
@@ -50,7 +50,7 @@ all_files += [ROOT/'Synapse/Resources/Assets.xcassets']
 file_refs = {}
 for p in all_files:
     relative = p.relative_to(ROOT).as_posix()
-    types = {'.swift':'sourcecode.swift','.plist':'text.plist.xml','.entitlements':'text.plist.entitlements','.js':'sourcecode.javascript','.svg':'text.xml','.ttf':'file','.txt':'text'}
+    types = {'.swift':'sourcecode.swift','.metal':'sourcecode.metal','.plist':'text.plist.xml','.entitlements':'text.plist.entitlements','.js':'sourcecode.javascript','.svg':'text.xml','.ttf':'file','.txt':'text'}
     file_refs[relative] = add('file:'+relative,'PBXFileReference',{'path':relative,'sourceTree':'SOURCE_ROOT','lastKnownFileType':'folder.assetcatalog' if p.suffix=='.xcassets' else types.get(p.suffix,'text')})
 products = []
 for name,ext,typ in [('Synapse','app','wrapper.application'),('SynapseWidgets','appex','wrapper.app-extension'),('SynapseTests','xctest','wrapper.cfbundle')]:
@@ -60,7 +60,7 @@ add('main','PBXGroup',{'children':[raw(x) for x in file_refs.values()]+[ref('pro
 shared=['Synapse/Core/LiveLesson.swift','Synapse/Core/Models.swift','Synapse/Core/WidgetBridge.swift']
 target_ids=[]
 for name,prefix,product_type in [('Synapse','Synapse/','com.apple.product-type.application'),('SynapseWidgets','SynapseWidgets/','com.apple.product-type.app-extension'),('SynapseTests','SynapseTests/','com.apple.product-type.bundle.unit-test')]:
-    sources=[r for r in file_refs if r.endswith('.swift') and (r.startswith(prefix) or name=='SynapseWidgets' and r in shared)]
+    sources=[r for r in file_refs if r.endswith(('.swift','.metal')) and (r.startswith(prefix) or name=='SynapseWidgets' and r in shared)]
     resources=[r for r in file_refs if name=='Synapse' and r.startswith('Synapse/Resources/')]
     source_build=[raw(add('build:'+name+':'+r,'PBXBuildFile',{'fileRef':raw(file_refs[r])})) for r in sources]
     resource_build=[raw(add('build:'+name+':'+r,'PBXBuildFile',{'fileRef':raw(file_refs[r])})) for r in resources]
@@ -82,6 +82,7 @@ for name,prefix,product_type in [('Synapse','Synapse/','com.apple.product-type.a
         settings={'PRODUCT_NAME':name,'PRODUCT_BUNDLE_IDENTIFIER':'app.synapse.personal'+('' if name=='Synapse' else '.widgets' if name=='SynapseWidgets' else '.tests'),
                   'SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'17.0','TARGETED_DEVICE_FAMILY':'1','SDKROOT':'iphoneos',
                   'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','CODE_SIGN_STYLE':'Automatic',
+                  'SWIFT_ACTIVE_COMPILATION_CONDITIONS':'DEBUG' if mode=='Debug' else '',
                   'SWIFT_OPTIMIZATION_LEVEL':'-Onone' if mode=='Debug' else '-O',
                   'LD_RUNPATH_SEARCH_PATHS':['$(inherited)','@executable_path/Frameworks','@executable_path/../../Frameworks'],
                   'GENERATE_INFOPLIST_FILE':'NO' if name!='SynapseTests' else 'YES',

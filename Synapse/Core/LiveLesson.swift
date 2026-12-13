@@ -11,3 +11,12 @@ struct LiveLesson: ActivityAttributes {
     }
     var title: String
 }
+
+struct LiveFocus: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var deadline: Date?
+        var remaining: Int
+        var rest: Bool
+    }
+    var title: String
+}

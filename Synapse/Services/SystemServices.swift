@@ -7,6 +7,14 @@ import BackgroundTasks
 @MainActor
 enum SystemServices {
     static let eventStore = EKEventStore()
+    static func remind(_ title: String, at time: Date) async throws {
+        guard try await notifications() else { throw SynapseError.message("Уведомления отключены в iOS") }
+        guard time > Date() else { throw SynapseError.message("Выберите время в будущем") }
+        let content = UNMutableNotificationContent()
+        content.title = title; content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, time.timeIntervalSinceNow), repeats: false)
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger))
+    }
     static func notifications() async throws -> Bool {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
@@ -16,7 +24,7 @@ enum SystemServices {
         if data.preferences.morningBrief {
             let content = UNMutableNotificationContent(); content.title = "Доброе утро. Это SYNAPSE."
             content.body = "Открой расписание и план на сегодня."; content.sound = .default
-            var d = DateComponents(); d.hour = 7; d.minute = 30; d.timeZone = TimeZone(identifier: data.preferences.timeZoneID)
+            var d = DateComponents(); d.hour = data.preferences.briefTime / 60; d.minute = data.preferences.briefTime % 60; d.timeZone = TimeZone(identifier: data.preferences.timeZoneID)
             try await center.add(UNNotificationRequest(identifier: "morning", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: d, repeats: true)))
         }
         let content = UNMutableNotificationContent(); content.title = "Школа закончилась"
@@ -52,6 +60,21 @@ enum SystemServices {
         }
         for activity in Activity<LiveLesson>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
         _ = try Activity.request(attributes: LiveLesson(title: "SYNAPSE"), content: ActivityContent(state: state, staleDate: lesson.end), pushType: nil)
+    }
+    static func liveFocus(_ session: FocusSession?) async throws {
+        let active = Activity<LiveFocus>.activities
+        guard let session, session.left(at: Date()) > 0 else {
+            for item in active { await item.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = LiveFocus.ContentState(deadline: session.deadline, remaining: session.remaining, rest: session.rest)
+        let content = ActivityContent(state: state, staleDate: session.deadline)
+        if let item = active.first {
+            if item.content.state != state { await item.update(content) }
+        } else {
+            _ = try Activity.request(attributes: LiveFocus(title: "SYNAPSE"), content: content, pushType: nil)
+        }
     }
     static func scheduleRefresh(minutes: Int) {
         let r = BGAppRefreshTaskRequest(identifier: "app.synapse.personal.refresh")

@@ -12,16 +12,22 @@ struct ProfileView: View {
     @State private var autoFolder = false
     @State private var restoreFolder = false
     var body: some View {
-        Screen {
-            GlowTitle(text: store.data.preferences.name.isEmpty ? "Это твой\nмир." : "Привет,\n" + store.data.preferences.name + ".")
-            NavigationLink { ThemeSettingsView() } label: { GlassCard { Label("Внешний вид", systemImage: "paintpalette").font(.synapse(20, .bold)); Text("\(store.data.preferences.theme.rawValue) · \(store.data.preferences.form.rawValue)").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-            NavigationLink { AISettingsView() } label: { GlassCard { Label("Искусственный интеллект", systemImage: "sparkles").font(.synapse(20, .bold)); Text("\(store.tokensToday) / \(store.data.preferences.dailyTokenLimit) токенов сегодня").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-            NavigationLink { SGOSettingsView() } label: { GlassCard { Label("СГО 73", systemImage: "building.2").font(.synapse(20, .bold)); Text(store.data.school.message).font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
+        Screen(.profile) {
+            Masthead(name: "Профиль")
+            GlowTitle(text: store.data.preferences.name.isEmpty ? "Настройки" : store.data.preferences.name)
+            Button {
+                store.tab = -1
+            } label: {
+                Label("Главный экран · \(Preferences.sceneNames[store.data.preferences.activeScene])", systemImage: "circle.hexagongrid")
+            }
+            NavigationLink { ThemeSettingsView() } label: { SectionBlock { Label("Внешний вид", systemImage: "paintpalette").font(.synapse(20, .bold)); Text("\(store.data.preferences.theme.rawValue) · \(store.data.preferences.form.rawValue)").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(InkPress()).motionRow(.profile, 1)
+            NavigationLink { AISettingsView() } label: { SectionBlock { Label("Искусственный интеллект", systemImage: "sparkles").font(.synapse(20, .bold)); Text("\(store.tokensToday) / \(store.data.preferences.dailyTokenLimit) токенов сегодня").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(InkPress()).motionRow(.profile, 2)
+            NavigationLink { SGOSettingsView() } label: { SectionBlock { Label("СГО 73", systemImage: "building.2").font(.synapse(20, .bold)); Text(store.data.school.message).font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(InkPress()).motionRow(.profile, 3)
             NavigationLink("Автоматизация и уведомления", destination: AutomationSettingsView())
             NavigationLink("Календарь и личное время", destination: CalendarSettingsView())
-            GlassCard {
+            SectionBlock {
                 Text("Хранение и резервные копии").font(.synapse(19, .bold))
-                Text("Данные и файлы хранятся на iPhone. Секреты — в Keychain. Выбери папку в iCloud Drive для копии файлов и базы.").font(.synapse(12)).foregroundStyle(.secondary)
+                Text("Файлы и база хранятся на iPhone, ключи — в Связке ключей. Для копии можно выбрать папку в iCloud Drive.").font(.synapse(12)).foregroundStyle(.secondary)
                 Button("Скопировать в iCloud Drive / папку", systemImage: "icloud.and.arrow.up") { folder = true }
                 Button("Выбрать папку автокопии", systemImage: "folder.badge.gearshape") { autoFolder = true }
                 Toggle("Автокопия после изменений", isOn: $store.data.preferences.cloudBackup).onChange(of: store.data.preferences.cloudBackup) { _, _ in store.save() }
@@ -33,7 +39,7 @@ struct ProfileView: View {
                 Text("Экспорт базы не включает ключи, сессию СГО и сами файлы. Копия в папку включает оригиналы.").font(.synapse(11)).foregroundStyle(.secondary)
             }
             Button("Повторить первый запуск") { store.updatePreferences { $0.onboarded = false } }
-            Text("SYNAPSE 0.1 · личный клиент. Неофициальная интеграция СГО; доступность зависит от портала и авторизации.").font(.synapse(11)).foregroundStyle(.secondary)
+            Text("СГО подключается через школьный портал. При выходе из учётной записи авторизуйтесь снова.").font(.synapse(11)).foregroundStyle(.secondary)
         }.navigationTitle("Профиль").navigationBarTitleDisplayMode(.inline)
             .fileImporter(isPresented: $restore, allowedContentTypes: [.json]) { result in do { restoreURL = try result.get(); confirmRestore = true } catch { store.notice = error.localizedDescription } }
             .confirmationDialog("Заменить текущую базу выбранной копией?", isPresented: $confirmRestore) { Button("Восстановить", role: .destructive) { do { if let restoreURL { try store.restore(restoreURL) } } catch { store.notice = error.localizedDescription } } }
@@ -54,18 +60,39 @@ struct ProfileView: View {
             .fileImporter(isPresented: $restoreFolder, allowedContentTypes: [.folder]) { result in
                 do {
                     let recovered = try CloudBackup.restoreFolder(result.get())
-                    _ = try Disk.export(store.data); store.data = recovered; store.data.school = SGOConnection(); store.data.preferences.cloudBackup = false; store.save(); store.notice = "База и файлы восстановлены. Подключи СГО и ИИ заново при необходимости."
+                    _ = try Disk.export(store.data); try store.restoreSnapshot(recovered); store.notice = "База и файлы восстановлены. Подключи СГО и ИИ заново при необходимости."
                 } catch { store.notice = error.localizedDescription }
             }
     }
 }
 struct ThemeSettingsView: View {
+    @AppStorage("synapse.audio.on") private var audioOn = true
+    @AppStorage("synapse.audio.level") private var volume = 0.43
+    func flag(_ path: WritableKeyPath<Preferences, Bool?>, fallback: Bool = false) -> Binding<Bool> {
+        Binding(get: { store.data.preferences[keyPath: path] ?? fallback }, set: { store.data.preferences[keyPath: path] = $0 })
+    }
     @EnvironmentObject var store: AppStore
     var body: some View {
         ZStack { Atmosphere(); Form {
-            Section { GlowTitle(text: "Твой цвет.\nТвоя форма.", size: 31); Text("18:42").font(.synapse(54, .bold)).modifier(DeepGlow(color: Color(hex: store.data.preferences.primaryHex), intensity: store.data.preferences.textGlow)) }.listRowBackground(Color.clear)
+            Section {
+                Toggle("Звуки интерфейса", isOn: Binding(get: { audioOn }, set: { on in
+                    AudioManager.shared.update(on, volume: on && volume == 0 ? 0.43 : volume)
+                    if on { AudioManager.shared.play("switchOn") }
+                })).toggleStyle(.switch)
+                HStack {
+                    Image(systemName: "speaker.wave.1")
+                    Slider(value: Binding(get: { volume }, set: { value in
+                        AudioManager.shared.update(value > 0, volume: value)
+                    }), in: 0...1, onEditingChanged: { editing in
+                        if !editing { AudioManager.shared.play("select") }
+                    }).accessibilityLabel("Громкость эффектов")
+                    Text(volume.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                }
+                ThemeRail()
+                Counter(seconds: 18 * 60 + 42).frame(maxWidth: .infinity, alignment: .leading).background { Fold(p: store.data.preferences) }
+            }.listRowBackground(Color.clear)
             Section("Тема") {
-                Picker("Направление", selection: Binding(get: { store.data.preferences.theme }, set: { v in store.updatePreferences { $0.apply(v) } })) { ForEach(ThemePreset.allCases) { Text($0.rawValue).tag($0) } }
+                Picker("Палитра разделов", selection: Binding(get: { store.data.preferences.theme }, set: { v in store.updatePreferences { $0.apply(v) } })) { ForEach(ThemePreset.allCases) { Text($0.rawValue).tag($0) } }
                 Picker("Форма фона", selection: $store.data.preferences.form) { ForEach(BackgroundForm.allCases) { Text($0.rawValue).tag($0) } }
                 TextField("Основной цвет HEX", text: $store.data.preferences.primaryHex).textInputAutocapitalization(.characters)
                 TextField("Второй цвет HEX", text: $store.data.preferences.secondaryHex).textInputAutocapitalization(.characters)
@@ -75,16 +102,33 @@ struct ThemeSettingsView: View {
             Section("Интерфейс") {
                 Picker("Кнопка добавления", selection: $store.data.preferences.layout) { ForEach(CaptureLayout.allCases) { Text($0.rawValue).tag($0) } }
                 Toggle("Жирные заголовки", isOn: $store.data.preferences.boldText)
-                Toggle("Плавное движение фона", isOn: $store.data.preferences.motion)
+                Toggle("Анимации переходов", isOn: $store.data.preferences.motion)
+                Toggle("Экономичный режим", isOn: flag(\.economy))
+                Toggle("Компактные интервалы", isOn: flag(\.compact))
+                Toggle("Технические цифры", isOn: flag(\.dialDigits))
+                Toggle("Сначала задания после уроков", isOn: flag(\.homeWorkFirst, fallback: true))
+                Picker("Отклик", selection: Binding(get: { store.data.preferences.haptics ?? 1 }, set: { store.data.preferences.haptics = $0 })) {
+                    Text("Нет").tag(0); Text("Лёгкий").tag(1); Text("Средний").tag(2)
+                }
+            }
+            Section("На главном экране") {
+                ForEach([Destination.work, .schedule, .inbox]) { tab in
+                    Toggle(tab.name, isOn: Binding(get: { store.data.preferences.visibleTabs?.contains(tab.id) ?? true }, set: { visible in
+                        var ids = Set(store.data.preferences.visibleTabs ?? [1,2,4])
+                        if visible { ids.insert(tab.id) } else { ids.remove(tab.id) }
+                        store.data.preferences.visibleTabs = ids.sorted()
+                    }))
+                }
             }
             Section { Text("NOIR и MIST — минимализм. Цвета и форма фона не меняют данные. При включённом в iOS «Уменьшении движения» анимация отключается.").font(.caption).foregroundStyle(.secondary) }
-        }.scrollContentBackground(.hidden) }.navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline).onDisappear { store.save() }
+        }.scrollContentBackground(.hidden) }.motionStage(.editor, index: 0).navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline).onDisappear { store.save() }
     }
 }
 struct AISettingsView: View {
     @EnvironmentObject var store: AppStore
     @State private var key = ""
     @State private var showKey = false
+    @State private var confirmKey = false
     @State private var testing = false
     @State private var subject = "Алгебра"
     @State private var instructions = ""
@@ -106,10 +150,14 @@ struct AISettingsView: View {
                         store.data.usage.append(r.usage); store.save(); store.notice = "Подключение работает: " + r.text
                     } catch { store.notice = error.localizedDescription } }
                 }.disabled(testing || store.aiBusy)
-                Button("Удалить ключ", role: .destructive) { Vault.delete("ai-key"); key = "" }
+                Button("Удалить ключ", role: .destructive) { confirmKey = true }
+                    .confirmationDialog("Удалить API-ключ с устройства?", isPresented: $confirmKey) {
+                        Button("Удалить", role: .destructive) { Vault.delete("ai-key"); key = "" }
+                    }
             }
             Section("Контроль") {
                 Toggle("Передавать выбранные задания и школьный контекст ИИ", isOn: $store.data.preferences.sendSchoolContext)
+                Toggle("Краткие ответы", isOn: Binding(get: { store.data.preferences.shortAnswers ?? true }, set: { store.data.preferences.shortAnswers = $0 }))
                 Stepper("Дневной лимит: \(store.data.preferences.dailyTokenLimit)", value: $store.data.preferences.dailyTokenLimit, in: 1000...200000, step: 1000)
                 Text("Использовано сегодня: \(store.tokensToday). Это токены, не стоимость; цены зависят от провайдера.")
                 Toggle("Готовить новые ДЗ сразу", isOn: $store.data.preferences.autoSolve)
@@ -122,7 +170,7 @@ struct AISettingsView: View {
                 Button("Сохранить требования") { store.updatePreferences { $0.teacherInstructions[subject] = instructions; $0.subjectLevels[subject] = level } }
             }
             Section("Подробная статистика") { ForEach(store.data.usage.reversed()) { u in VStack(alignment: .leading) { Text(u.model); Text("\(u.date.formatted()) · вход \(u.input) · выход \(u.output)").font(.caption).foregroundStyle(.secondary) } } }
-        }.navigationTitle("Искусственный интеллект").onAppear { key = Vault.read("ai-key") ?? "" }.onDisappear { store.save(); store.startAutomation() }
+        }.motionStage(.editor, index: 1).navigationTitle("Искусственный интеллект").onAppear { key = Vault.read("ai-key") ?? "" }.onDisappear { store.save(); store.startAutomation() }
     }
     @discardableResult private func saveKey() -> Bool {
         do { let value = key.trimmingCharacters(in: .whitespacesAndNewlines); guard !value.isEmpty else { throw SynapseError.message("Вставь API-ключ") }; try Vault.save(value, key: "ai-key"); store.save(); return true }
@@ -145,7 +193,7 @@ struct SGOSettingsView: View {
             if store.students.count > 1 { Section("Ученик") { ForEach(store.students) { student in Button { store.data.school.studentID = student.id; store.save(); Task { await store.syncSchool() } } label: { HStack { Text(student.name); Spacer(); if store.data.school.studentID == student.id { Image(systemName: "checkmark") } } } } } }
             Section("Время") { TextField("Часовой пояс IANA", text: $store.data.preferences.timeZoneID).textInputAutocapitalization(.never); Button("Ульяновск · Europe/Ulyanovsk") { store.updatePreferences { $0.timeZoneID = "Europe/Ulyanovsk" } }; Text("Время СГО интерпретируется в выбранном часовом поясе. Проверь его перед первой синхронизацией.").font(.caption) }
             Section { Text("Это неофициальный клиент. Если Госуслуги запретят встроенный браузер или портал изменит API, потребуется обновление интеграции. Сохранённые уроки и ДЗ доступны без сети.").font(.caption); Button("Отключить СГО и удалить сессию", role: .destructive) { Task { await store.disconnectSchool() } } }
-        }.navigationTitle("СГО 73").onDisappear { store.save() }
+        }.motionStage(.editor, index: 2).navigationTitle("СГО 73").onDisappear { store.save() }
             .sheet(isPresented: $browser) { NavigationStack { SchoolBrowser(connected: { browser = false; Task { await store.syncSchool() } }, error: { store.notice = $0 }).navigationTitle("sgo.cit73.ru · официальный вход").navigationBarTitleDisplayMode(.inline).toolbar { Button("Закрыть") { browser = false } } } }
     }
 }
@@ -156,7 +204,16 @@ struct AutomationSettingsView: View {
             Section("Личное") { TextField("Твоё имя", text: $store.data.preferences.name); Stepper("Начинать проверку ДЗ в \(store.data.preferences.studyStartHour):00", value: $store.data.preferences.studyStartHour, in: 12...23) }
             Section("Автоматизация") { Picker("Запрашивать обновление", selection: $store.data.preferences.refreshMinutes) { Text("15 минут").tag(15); Text("30 минут").tag(30) }; Toggle("Готовить новое ДЗ сразу", isOn: $store.data.preferences.autoSolve); Text("В открытом приложении обновление выполняется по таймеру. В фоне iOS сама назначает время и может отложить проверку. Без действующей сессии СГО нужен повторный вход.").font(.caption) }
             Section("Уведомления") {
-                Toggle("Утренний брифинг в 7:30", isOn: $store.data.preferences.morningBrief)
+                Toggle("Утренний брифинг", isOn: $store.data.preferences.morningBrief)
+                if store.data.preferences.morningBrief {
+                    let cal = SchoolClock.calendar(store.data.preferences.timeZoneID)
+                    DatePicker("Время брифинга", selection: Binding(get: {
+                        let time = store.data.preferences.briefTime
+                        return cal.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: Date()) ?? Date()
+                    }, set: { date in
+                        store.data.preferences.briefMinute = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
+                    }), displayedComponents: .hourAndMinute)
+                }
                 Stepper("Общий дайджест в \(store.data.preferences.afterSchoolHour):00", value: $store.data.preferences.afterSchoolHour, in: 12...22)
                 Button("Разрешить и сохранить уведомления") {
                     Task {
@@ -173,7 +230,7 @@ struct AutomationSettingsView: View {
                 Button("Показать текущий урок") { Task { do { store.updatePreferences { $0.liveActivities = true }; try await SystemServices.liveLesson(SchoolClock.current(store.effectiveLessons, at: Date()), next: SchoolClock.next(store.effectiveLessons, at: Date())) } catch { store.notice = error.localizedDescription } } }
                 Text("Таймер идёт на экране блокировки даже после сворачивания. Для автоматической смены урока приложение должно получить время выполнения от iOS. Виджет «Фото» открывает добавление.").font(.caption)
             }
-        }.navigationTitle("Автоматизация").onDisappear { store.save(); SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes); store.startAutomation() }
+        }.motionStage(.editor, index: 0).navigationTitle("Автоматизация").onDisappear { store.save(); SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes); store.startAutomation() }
     }
 }
 struct CalendarSettingsView: View {
@@ -189,6 +246,6 @@ struct CalendarSettingsView: View {
                 let events = SystemServices.eventStore.events(matching: SystemServices.eventStore.predicateForEvents(withStart: day, end: end, calendars: [cal])).filter { $0.url?.scheme != "synapse" }
                 for e in events { if !store.data.personal.contains(where: { $0.calendarEventID == e.eventIdentifier }) { store.data.personal.append(PersonalBlock(title: e.title ?? "Занято", start: e.startDate, end: e.endDate, calendarEventID: e.eventIdentifier)) } }; store.save(); store.notice = "События учтены в личном времени"
             } }
-        }.navigationTitle("Календарь")
+        }.motionStage(.editor, index: 1).navigationTitle("Календарь")
     }
 }

@@ -19,7 +19,8 @@ targets:
       properties:
         CFBundleDisplayName: SYNAPSE
         UILaunchScreen: {}
-        UIAppFonts: [Manrope.ttf]
+        CADisableMinimumFrameDurationOnPhone: true
+        UIAppFonts: [Manrope.ttf, Jost_400Regular.ttf, Jost_700Bold.ttf]
         NSCameraUsageDescription: Фото заданий и страниц учебника для добавления в SYNAPSE.
         NSPhotoLibraryUsageDescription: Добавление фотографий заданий и учебников.
         NSCalendarsFullAccessUsageDescription: Планирование учебы и личного времени в выбранном календаре.

@@ -24,9 +24,13 @@
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Manrope.ttf</string>
+		<string>Jost_400Regular.ttf</string>
+		<string>Jost_700Bold.ttf</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Фото заданий и страниц учебника для добавления в SYNAPSE.</string>

@@ -30,4 +30,4 @@ for p in swift:
 with (ROOT/'Synapse/Info.plist').open('rb') as f: info=plistlib.load(f)
 require('app.synapse.personal.refresh' in info['BGTaskSchedulerPermittedIdentifiers'],'Missing background identifier')
 tests=sum(len(re.findall(r'func test\w+\(',p.read_text(encoding='utf-8'))) for p in (ROOT/'SynapseTests').glob('*.swift'))
-print(json.dumps({'project':'PASS','swiftFiles':len(swift),'projectObjects':len(definitions),'nativeTestsAuthored':tests,'nativeBuild':'NOT_RUN_WINDOWS'},indent=2))
+print(json.dumps({'project':'PASS','swiftFiles':len(swift),'projectObjects':len(definitions),'nativeTestsAuthored':tests,'nativeBuild':'NOT_RUN_REQUIRES_XCODE'},indent=2))

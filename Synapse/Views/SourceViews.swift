@@ -6,17 +6,49 @@ import QuickLook
 struct SourcesView: View {
     @EnvironmentObject var store: AppStore
     @State private var query = ""
-    var materials: [Material] { store.data.materials.filter { query.isEmpty || ($0.title + " " + $0.subject + " " + $0.text).localizedCaseInsensitiveContains(query) } }
+    @State private var mode = 0
+    var materials: [Material] {
+        let seen = Set(store.data.reviewed ?? [])
+        return store.data.materials.reversed().filter { m in
+            let check = (m.text.isEmpty && m.kind != .link) || m.text.hasPrefix("[Есть неуверенно")
+            return (query.isEmpty || (m.title + " " + m.subject + " " + m.text).localizedCaseInsensitiveContains(query)) &&
+                (mode == 0 || (mode == 1 && !seen.contains(m.id)) || (mode == 2 && !seen.contains(m.id) && check) || (mode == 3 && seen.contains(m.id)))
+        }
+    }
     var body: some View {
-        Screen {
-            GlowTitle(text: "Всё, что\nможет помочь.")
-            Text("Учебники, фото, документы и ссылки. Поиск работает по распознанному тексту.").font(.synapse(13)).foregroundStyle(.secondary)
+        Screen(.inbox) {
+            Masthead(name: "Материалы")
+            GlowTitle(text: "Входящие", size: 33)
+            TextField("Поиск по тексту и файлам", text: $query).textFieldStyle(.roundedBorder)
+            Picker("Показать", selection: $mode) {
+                Text("Все").tag(0); Text("Новые").tag(1); Text("Проверить").tag(2); Text("Архив").tag(3)
+            }.pickerStyle(.segmented).motionUpdate(mode)
+            if mode != 3 {
+                ForEach(store.pending.filter { $0.state == .clarification || $0.state == .failed }) { h in
+                    NavigationLink { HomeworkDetail(id: h.id) } label: { Label(h.subject + " · " + h.error, systemImage: "exclamationmark.triangle").lineLimit(2) }
+                }
+            }
+            if materials.isEmpty { EmptyCard(title: "Нет материалов", detail: "Добавьте фото, ссылку или документ.", symbol: "tray") }
+            ForEach(Array(materials.enumerated()), id: \.element.id) { rank, m in
+                let read = store.data.reviewed?.contains(m.id) == true
+                HStack {
+                    NavigationLink { MaterialDetail(id: m.id) } label: {
+                        SectionBlock {
+                            Kicker(m.kind.rawValue + "  /  " + (m.subject.isEmpty ? m.created.formatted(date: .numeric, time: .omitted) : m.subject))
+                            Text(m.title).font(.synapse(18, .bold))
+                            Text(m.text.isEmpty ? m.url ?? "Проверьте оригинал" : m.text).font(.callout).lineLimit(2).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(InkPress()).motionRow(.inbox, rank + 1)
+                    Button {
+                        var seen = Set(store.data.reviewed ?? [])
+                        if read { seen.remove(m.id) } else { seen.insert(m.id) }
+                        store.data.reviewed = Array(seen); store.save()
+                    } label: { Image(systemName: read ? "arrow.uturn.backward" : "archivebox").frame(width: 44, height: 44) }.motionPulse(read).accessibilityLabel(read ? "Вернуть" : "В архив")
+                }
+            }
             PrimaryButton(title: "Добавить материал", symbol: "plus") { store.showCapture = true }
             NavigationLink("Найти учебник в открытом каталоге", destination: BookSearchView())
-            if materials.isEmpty { EmptyCard(title: "Соберём твою базу", detail: "Добавляй свои учебники и страницы. SYNAPSE ищет условие в загруженных материалах, а при нехватке спрашивает уточнение.", symbol: "books.vertical") }
-            ForEach(materials) { m in NavigationLink { MaterialDetail(id: m.id) } label: { GlassCard { Text(m.title).font(.synapse(19, .bold)); Text(m.kind.rawValue + (m.subject.isEmpty ? "" : " · " + m.subject)).font(.synapse(12)).foregroundStyle(.secondary); Text(m.text.isEmpty ? "Оригинал сохранён" : "Текст проиндексирован на устройстве").font(.synapse(11)).foregroundStyle(.secondary) } }.buttonStyle(.plain) }
-            Text("Добавляй доступные тебе учебники или ищи издания в открытом каталоге. Чтобы решить номер из учебника, нужна соответствующая страница в исходниках.").font(.synapse(11)).foregroundStyle(.secondary)
-        }.navigationTitle("Исходники").navigationBarTitleDisplayMode(.inline).searchable(text: $query, prompt: "Поиск по материалам")
+        }
     }
 }
 struct MaterialDetail: View {
@@ -33,7 +65,7 @@ struct MaterialDetail: View {
     @State private var suggestion: MaterialSuggestion?
     var material: Material? { store.data.materials.first { $0.id == id } }
     var body: some View {
-        Screen {
+        Screen(.material) {
             if let m = material {
                 GlowTitle(text: m.title, size: 28)
                 TextField("Предмет", text: $subject).textFieldStyle(.roundedBorder)
@@ -42,16 +74,16 @@ struct MaterialDetail: View {
                 Text("Распознанный текст — можно исправить").font(.synapse(13)).foregroundStyle(.secondary)
                 TextEditor(text: $editText).frame(minHeight: 230).scrollContentBackground(.hidden).padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
                 Button("Сохранить текст и предмет", systemImage: "checkmark") { save() }.buttonStyle(.bordered)
-                Button("Предложить предмет и срок с ИИ", systemImage: "sparkles") {
+                Button("Найти предмет и срок в тексте", systemImage: "doc.text.viewfinder") {
                     save(); Task { do { if let m = material { suggestion = try await store.classify(material: m) } } catch { store.notice = error.localizedDescription } }
                 }.disabled(store.aiBusy || editText.isEmpty)
                 if let suggestion {
-                    GlassCard {
+                    SectionBlock {
                         Text(suggestion.title).font(.synapse(18, .bold))
                         Text("Предмет: \(suggestion.subject.isEmpty ? "нужно уточнить" : suggestion.subject) · срок: \(suggestion.dueDate ?? "уточни")").font(.synapse(12))
                         if let q = suggestion.question { Text(q).font(.synapse(13)).foregroundStyle(.secondary) }
                         Button("Принять предмет") { subject = suggestion.subject; save() }.disabled(suggestion.subject.isEmpty)
-                        Text("Предложение ИИ — проверь перед сохранением задания.").font(.synapse(11)).foregroundStyle(.secondary)
+                        Text("Проверьте предмет и дату перед сохранением.").font(.synapse(11)).foregroundStyle(.secondary)
                     }
                 }
                 PrimaryButton(title: "Создать ДЗ из материала", symbol: "plus") { save(); addHomework = true }
@@ -98,8 +130,8 @@ struct CaptureView: View {
                 }.disabled(link.isEmpty)
                 Text("Ссылка сохраняется как источник. Для анализа закрытой страницы загрузи файл или вставь её текст.").font(.caption)
             }
-            if store.busy { ProgressView("Сохраняю и распознаю…") }
-        }.navigationTitle("Добавить в SYNAPSE").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() } } }
+            if store.busy { ProgressView("Сохраняю и распознаю…").motionRow(.inbox, 0) }
+        }.motionStage(.editor).navigationTitle("Добавить в SYNAPSE").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() } } }
             .onAppear {
                 if store.captureCameraImmediately { store.captureCameraImmediately = false; if UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true } }
             }

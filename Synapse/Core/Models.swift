@@ -5,15 +5,30 @@ enum BackgroundForm: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 enum ThemePreset: String, Codable, CaseIterable, Identifiable {
+    case prism = "Prism"
+    case obsidian = "Obsidian", porcelain = "Porcelain", chromatic = "Chromatic", mono = "Mono", custom = "Custom"
     case spectrum = "Spectrum", aurora = "Aurora", ion = "Ion", halo = "Halo", noir = "NOIR", mist = "MIST"
     var id: String { rawValue }
     var primary: String {
-        switch self { case .spectrum: return "7934F6"; case .aurora: return "19CDB5"; case .ion: return "254AFF"; case .halo: return "B38A64"; case .noir: return "A878FF"; case .mist: return "7951BE" }
+        switch self {
+        case .prism: return "D8B5FF"
+        case .obsidian, .custom: return "D2FA78"
+        case .porcelain: return "903817"
+        case .chromatic: return "FFAA80"
+        case .mono: return "F0F0EE"
+        case .spectrum: return "7934F6"; case .aurora: return "19CDB5"; case .ion: return "254AFF"; case .halo: return "B38A64"; case .noir: return "A878FF"; case .mist: return "7951BE" }
     }
     var secondary: String {
-        switch self { case .spectrum: return "FE80B8"; case .aurora: return "35A9F2"; case .ion: return "5AE8FF"; case .halo: return "E6C6A0"; case .noir: return "CCA9FF"; case .mist: return "B398DF" }
+        switch self {
+        case .prism: return "9249FF"
+        case .obsidian, .custom: return "4BD6AD"
+        case .porcelain: return "DC844A"
+        case .chromatic: return "F34164"
+        case .mono: return "979794"
+        case .spectrum: return "FE80B8"; case .aurora: return "35A9F2"; case .ion: return "5AE8FF"; case .halo: return "E6C6A0"; case .noir: return "CCA9FF"; case .mist: return "B398DF" }
     }
-    var minimal: Bool { self == .noir || self == .mist }
+    var light: Bool { self == .porcelain || self == .mist }
+    var minimal: Bool { self == .noir || self == .mist || self == .mono }
 }
 enum CaptureLayout: String, Codable, CaseIterable, Identifiable {
     case capsule = "Капсула", split = "Фото / Файл", composer = "Строка добавления"
@@ -21,12 +36,12 @@ enum CaptureLayout: String, Codable, CaseIterable, Identifiable {
 }
 struct Preferences: Codable {
     var name = ""
-    var theme: ThemePreset = .spectrum
-    var form: BackgroundForm = .orb
-    var primaryHex = "7934F6"
-    var secondaryHex = "FE80B8"
+    var theme: ThemePreset = .prism
+    var form: BackgroundForm = .ribbon
+    var primaryHex = ThemePreset.prism.primary
+    var secondaryHex = ThemePreset.prism.secondary
     var atmosphere = 0.65
-    var textGlow = 0.75
+    var textGlow = 0.22
     var layout: CaptureLayout = .capsule
     var boldText = true
     var motion = true
@@ -43,12 +58,27 @@ struct Preferences: Codable {
     var teacherInstructions: [String: String] = [:]
     var subjectLevels: [String: String] = [:]
     var cloudBackup = false
-    var sendSchoolContext = true
+    var sendSchoolContext = false
+    // Optional additions keep previous JSON backups decodable.
+    var economy: Bool?
+    var compact: Bool?
+    var haptics: Int?
+    var dialDigits: Bool?
+    var briefMinute: Int?
+    var briefTime: Int { min(1439, max(0, briefMinute ?? 450)) }
+    var shortAnswers: Bool?
+    var homeWorkFirst: Bool?
+    var visibleTabs: [Int]?
+    var sceneIndex: Int?
+    var wallIndex: Int?
     var liveActivities = false
     var timeZoneID = TimeZone.current.identifier
     mutating func apply(_ preset: ThemePreset) {
-        theme = preset; primaryHex = preset.primary; secondaryHex = preset.secondary
-        if preset.minimal { form = .none; atmosphere = 0.15 } else { form = .orb; atmosphere = 0.65 }
+        theme = preset
+        if preset == .custom { return }
+        primaryHex = preset.primary; secondaryHex = preset.secondary
+        form = preset.minimal ? .none : preset == .porcelain ? .lens : .ribbon
+        atmosphere = preset.minimal ? 0 : preset == .chromatic ? 0.96 : 0.65
     }
 }
 struct Lesson: Codable, Identifiable, Equatable {
@@ -78,6 +108,14 @@ struct Homework: Codable, Identifiable, Equatable {
     var lessonID: String? = nil
     var remoteID: Int? = nil
     var updatedAt = Date()
+    var spentSeconds: Int?
+    var difficulty: Int?
+    var revisions: [Revision]?
+    struct Revision: Codable, Equatable {
+        var date: Date
+        var subject, text: String
+        var due: Date
+    }
 }
 enum SourceKind: String, Codable, CaseIterable { case photo = "Фото", textbook = "Учебник", document = "Документ", link = "Ссылка" }
 struct Material: Codable, Identifiable, Equatable {
@@ -120,7 +158,32 @@ struct SGOConnection: Codable {
     var lastSync: Date?
     var message = "Не подключён"
 }
+struct FocusSession: Codable, Equatable {
+    var homeworkID: String?
+    var goal: String
+    var duration: Int
+    var remaining: Int
+    var deadline: Date?
+    var rest = false
+    func left(at now: Date) -> Int {
+        guard let deadline else { return remaining }
+        return max(0, min(remaining, Int(ceil(deadline.timeIntervalSince(now)))))
+    }
+    mutating func toggle(at now: Date) {
+        if deadline != nil { remaining = left(at: now); deadline = nil }
+        else if remaining > 0 { deadline = now.addingTimeInterval(Double(remaining)) }
+    }
+}
+struct LessonChange: Codable, Identifiable {
+    var id = UUID()
+    var time = Date()
+    var before: [Lesson]
+    var after: [Lesson]
+}
 struct AppData: Codable {
+    var focus: FocusSession?
+    var reviewed: [String]?
+    var lessonChanges: [LessonChange]?
     var preferences = Preferences()
     var lessons: [Lesson] = []
     var homework: [Homework] = []
@@ -160,15 +223,28 @@ enum SchoolClock {
             return $0.id < $1.id
         }
     }
-    static func plan(work: [Homework], blocks: [PersonalBlock], start: Date) -> [PlanItem] {
+    static func freeMinutes(from start: Date, until end: Date, busy: [DateInterval]) -> Int {
+        var cursor = start
+        var free: TimeInterval = 0
+        for period in busy.sorted(by: { $0.start < $1.start }) where period.end > cursor && period.start < end {
+            free += max(0, period.start.timeIntervalSince(cursor))
+            cursor = max(cursor, period.end)
+            if cursor >= end { break }
+        }
+        return Int((free + max(0, end.timeIntervalSince(cursor))) / 60)
+    }
+    static func plan(work: [Homework], blocks: [PersonalBlock], start: Date, until limit: Date? = nil) -> [PlanItem] {
         var cursor = start
         var plan: [PlanItem] = []
         let busy = blocks.sorted { $0.start < $1.start }
         for item in sorted(work, now: start).filter({ $0.state != .done && !$0.optional }) {
             let duration = Double(max(5, item.estimateMinutes)) * 60
-            while let conflict = busy.first(where: { cursor < $0.end && cursor.addingTimeInterval(duration) > $0.start }) {
-                cursor = conflict.end.addingTimeInterval(5 * 60)
+            var candidate = cursor
+            while let conflict = busy.first(where: { candidate < $0.end && candidate.addingTimeInterval(duration) > $0.start }) {
+                candidate = conflict.end.addingTimeInterval(5 * 60)
             }
+            if let limit, candidate.addingTimeInterval(duration) > limit { continue }
+            cursor = candidate
             plan.append(PlanItem(id: item.id, title: item.subject, start: cursor, end: cursor.addingTimeInterval(duration), homeworkID: item.id))
             cursor = cursor.addingTimeInterval(duration + 5 * 60)
         }

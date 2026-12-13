@@ -3,30 +3,68 @@ import SwiftUI
 struct HomeworkView: View {
     @EnvironmentObject var store: AppStore
     @State private var add = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var query = ""
     @State private var filter = 0
+    @State private var range = 1
+    @State private var optionalOnly = false
+    var cal: Calendar { SchoolClock.calendar(store.data.preferences.timeZoneID) }
     var items: [Homework] {
         SchoolClock.sorted(store.data.homework, now: Date()).filter {
-            (query.isEmpty || ($0.subject + " " + $0.text).localizedCaseInsensitiveContains(query)) &&
+            (!optionalOnly || $0.optional) && (query.isEmpty || ($0.subject + " " + $0.text).localizedCaseInsensitiveContains(query)) &&
             (filter == 0 ? $0.state != .done : filter == 1 ? $0.state == .ready : $0.state == .done)
         }
     }
     var body: some View {
-        Screen {
-            GlowTitle(text: "Разберёмся\nс домашкой.")
-            Picker("Фильтр", selection: $filter) { Text("Активные").tag(0); Text("Готовы").tag(1); Text("Выполнены").tag(2) }.pickerStyle(.segmented)
-            if items.isEmpty { EmptyCard(title: "Пока пусто", detail: "Задания появятся из СГО или после добавления вручную.", symbol: "checkmark.circle") }
-            ForEach(items) { h in
-                NavigationLink { HomeworkDetail(id: h.id) } label: {
-                    GlassCard { HStack { Text(h.subject).font(.synapse(19, .bold)); Spacer(); Image(systemName: h.state == .done ? "checkmark.circle.fill" : h.state == .ready ? "sparkles" : "circle") }; Text(h.text).font(.synapse(14, .medium)).lineLimit(3).padding(.top, 3); HStack { Text(h.due, style: .date); Spacer(); Text(label(h.state)) }.font(.synapse(11)).foregroundStyle(.secondary); if h.additional || h.optional { Text(h.optional ? "Необязательное" : "Дополнительное").font(.synapse(10)).foregroundStyle(.secondary) } }
-                }.buttonStyle(.plain)
+        Screen(.tasks) {
+            Masthead(name: "Задания")
+            let limit = cal.date(byAdding: .day, value: [1,2,7][range], to: cal.startOfDay(for: Date())) ?? Date()
+            let load = store.pending.filter { !$0.optional && $0.due < limit }
+            let minutes = load.reduce(0) { $0 + $1.estimateMinutes }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(minutes)").monospacedDigit().motionUpdate(minutes, numeric: true).font(.system(size: 66, weight: .bold, design: .rounded)).foregroundStyle(store.data.preferences.accent)
+                Text("мин").font(.title2)
+                Spacer()
+                Kicker("На задания")
+            }
+            Picker("Период", selection: $range) { Text("Сегодня").tag(0); Text("До завтра").tag(1); Text("7 дней").tag(2) }.pickerStyle(.segmented)
+            Text("Учтены и просроченные задания.").font(.caption).foregroundStyle(.secondary)
+            TextField("Предмет или условие", text: $query).textFieldStyle(.roundedBorder)
+            HStack {
+                Picker("Статус", selection: $filter) { Text("В работе").tag(0); Text("С ответом").tag(1); Text("Сделано").tag(2) }.pickerStyle(.segmented)
+                Button("Необязательные", systemImage: optionalOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") { optionalOnly.toggle() }.labelStyle(.iconOnly).font(.title2).motionPulse(optionalOnly)
+            }
+            .animation(store.data.preferences.transition(reduced), value: filter)
+            if optionalOnly { Kicker("Только необязательные") }
+            if items.isEmpty { EmptyCard(title: "Заданий нет", detail: "Измените фильтр или добавьте задание.", symbol: "checkmark.circle") }
+            let groups = Dictionary(grouping: items) { cal.startOfDay(for: $0.due) }
+            ForEach(groups.keys.sorted(), id: \.self) { date in
+                Text(date, format: .dateTime.weekday(.wide).day().month(.wide)).font(.headline)
+                ForEach(Array((groups[date] ?? []).enumerated()), id: \.element.id) { rank, h in
+                    NavigationLink { HomeworkDetail(id: h.id) } label: {
+                        SectionBlock {
+                            HStack {
+                                Text(h.subject).font(.synapse(20, .bold))
+                                Spacer()
+                                Text("≈ \(h.estimateMinutes) мин").font(.caption.monospacedDigit())
+                            }
+                            Text(h.text).font(.body).lineLimit(3)
+                            HStack {
+                                Text(h.optional ? "Необязательно" : h.additional ? "Дополнительно" : label(h.state))
+                                Spacer()
+                                if h.due < Date() && h.state != .done { Text("Срок прошёл").foregroundStyle(.orange) }
+                                Text(h.due, style: .time)
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(InkPress()).motionRow(.tasks, rank + 1)
+                }
             }
             PrimaryButton(title: "Добавить задание", symbol: "plus") { add = true }
-        }.navigationTitle("ДЗ").navigationBarTitleDisplayMode(.inline).searchable(text: $query, prompt: "Предмет или условие")
+        }.motionUpdate(range).motionUpdate(filter).navigationTitle("ДЗ").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $add) { NavigationStack { HomeworkEditor() } }
     }
     private func label(_ state: WorkState) -> String {
-        switch state { case .pending: return "Ожидает"; case .solving: return "ИИ работает"; case .ready: return "Решение готово"; case .clarification: return "Нужно уточнение"; case .failed: return "Повторить запрос"; case .done: return "Выполнено" }
+        switch state { case .pending: return "Ожидает"; case .solving: return "В работе"; case .ready: return "Решение готово"; case .clarification: return "Нужно уточнение"; case .failed: return "Повторить запрос"; case .done: return "Выполнено" }
     }
 }
 struct HomeworkDetail: View {
@@ -34,18 +72,38 @@ struct HomeworkDetail: View {
     var id: String
     @State private var edit = false
     @State private var explanation = false
+    @State private var independent = false
+    @State private var hint = 0
     @State private var attachments: [SGOAttachment] = []
     var item: Homework? { store.data.homework.first { $0.id == id } }
     var body: some View {
-        Screen {
+        Screen(.detail) {
             if let h = item {
                 GlowTitle(text: h.subject)
-                GlassCard { Text(h.text).font(.synapse(17)); Text("До " + h.due.formatted(date: .abbreviated, time: .shortened)).font(.synapse(12)).foregroundStyle(.secondary); Text("Источник: " + h.origin).font(.synapse(11)).foregroundStyle(.secondary) }
-                if !h.error.isEmpty { GlassCard { Label(h.state == .clarification ? "Нужно уточнение" : "Сообщение", systemImage: "info.circle"); Text(h.error).font(.synapse(14)).textSelection(.enabled) } }
-                if !h.solution.isEmpty {
+                SectionBlock { Text(h.text).font(.synapse(17)); Text("До " + h.due.formatted(date: .abbreviated, time: .shortened)).font(.synapse(12)).foregroundStyle(.secondary); Text("Источник: " + h.origin).font(.synapse(11)).foregroundStyle(.secondary) }
+                if !h.error.isEmpty { SectionBlock { Label(h.state == .clarification ? "Нужно уточнение" : "Сообщение", systemImage: "info.circle"); Text(h.error).font(.synapse(14)).textSelection(.enabled) } }
+                HStack {
+                    Button(store.data.focus == nil ? "Фокус · 5 мин" : "К таймеру", systemImage: "play.fill") { store.startFocus(h, minutes: 5) }
+                    if store.data.focus == nil { Spacer(); Button("10 мин") { store.startFocus(h, minutes: 10) } }
+                }.frame(minHeight: 44)
+                if let spent = h.spentSeconds { Text("В фокусе · \(spent/60) мин \(spent%60) с").font(.caption) }
+                if let history = h.revisions, !history.isEmpty {
+                    DisclosureGroup("Ранние версии") {
+                        ForEach(history.indices, id: \.self) { i in
+                            Text(history[i].subject + " · " + history[i].due.formatted() + "\n" + history[i].text).font(.callout)
+                        }
+                    }
+                }
+                Toggle("Решаю сам", isOn: $independent)
+                if independent {
+                    let steps = h.explanation.split(separator: "\n").map(String.init)
+                    let tips = steps.isEmpty ? ["Выделите, что дано и что нужно найти.", "Запишите правило или формулу, которая их связывает.", "Сверьте ответ с условием."] : steps
+                    ForEach(Array(tips.prefix(hint).indices), id: \.self) { index in Text(tips[index]) }
+                    Button("Следующая подсказка") { hint += 1 }.disabled(hint >= tips.count)
+                } else if !h.solution.isEmpty {
                     Picker("Ответ", selection: $explanation) { Text("Для записи").tag(false); Text("Объяснение").tag(true) }.pickerStyle(.segmented)
-                    GlassCard { Text(explanation ? h.explanation : h.solution).font(.synapse(16, .medium)).textSelection(.enabled) }
-                    Text("Проверь решение перед использованием: ИИ может ошибаться.").font(.synapse(11)).foregroundStyle(.secondary)
+                    SectionBlock { Text(explanation ? h.explanation : h.solution).font(.synapse(16, .medium)).textSelection(.enabled) }
+                    Text("Сверьте ответ с условием. В решении возможны ошибки.").font(.synapse(11)).foregroundStyle(.secondary)
                     ShareLink(item: explanation ? h.explanation : h.solution) { Label("Поделиться ответом", systemImage: "square.and.arrow.up") }
                 }
                 ForEach(store.data.materials.filter { h.sourceIDs.contains($0.id) }) { m in NavigationLink(m.title) { MaterialDetail(id: m.id) } }
@@ -53,12 +111,15 @@ struct HomeworkDetail: View {
                     Button("Найти вложения СГО", systemImage: "paperclip") { Task { do { attachments = try await SGOService.shared.attachments(assignment: remoteID, studentID: studentID); if attachments.isEmpty { store.notice = "У этого задания нет вложений" } } catch { store.notice = error.localizedDescription } } }
                     ForEach(attachments) { a in Button(a.name, systemImage: "arrow.down.doc") { Task { do { let url = try await SGOService.shared.download(a); let old = Set(store.data.materials.map(\.id)); await store.importMaterial(url: url, subject: h.subject, kind: .document); if let imported = store.data.materials.first(where: { !old.contains($0.id) }), let i = store.data.homework.firstIndex(where: { $0.id == id }) { store.data.homework[i].sourceIDs.append(imported.id); store.save() }; try? FileManager.default.removeItem(at: url) } catch { store.notice = error.localizedDescription } } } }
                 }
-                if h.state == .solving { ProgressView("ИИ готовит решение…") }
-                else { PrimaryButton(title: h.solution.isEmpty ? "Разобрать с ИИ" : "Решить заново", symbol: "sparkles") { Task { await store.solve(id) } }.disabled(store.aiBusy) }
-                Button(h.state == .done ? "Вернуть в работу" : "Выполнено", systemImage: "checkmark.circle") { store.complete(id) }.buttonStyle(.borderedProminent)
-                Text("Отметка «Выполнено» сохраняется в SYNAPSE. Сайт СГО не изменяется.").font(.synapse(11)).foregroundStyle(.secondary)
+                if h.state == .solving { ProgressView("Идёт разбор…").motionRow(.detail, 0); Button("Отменить запрос") { store.cancelSolution() } }
+                else if h.state != .done && !independent { PrimaryButton(title: h.solution.isEmpty ? "Разобрать задание" : "Решить заново", symbol: "text.book.closed") { store.requestSolution(id) }.disabled(store.aiBusy) }
+                Button(h.state == .done ? "Вернуть в работу" : "Выполнено", systemImage: "checkmark.circle") { AudioManager.shared.play(h.state == .done ? "archive" : "check"); store.complete(id) }.buttonStyle(.borderedProminent).motionPulse(h.state == .done)
+                Text("Отметку увидите только вы в Synapse.").font(.synapse(11)).foregroundStyle(.secondary)
                 Button("Изменить условие / ответ", systemImage: "pencil") { edit = true }
-                Button("Уточнить у ИИ", systemImage: "bubble.left") { store.showChat = true }
+                Button("Задать вопрос", systemImage: "bubble.left") {
+                    store.chatDraft = store.data.preferences.sendSchoolContext ? h.subject + " · " + h.text + "\n" : ""
+                    store.showChat = true
+                }
             } else { Text("Задание удалено") }
         }.navigationTitle("Задание").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $edit) { NavigationStack { HomeworkEditor(existing: item) } }
@@ -72,37 +133,54 @@ struct HomeworkEditor: View {
     var initialText: String = ""
     var initialSubject: String = ""
     var initialDueDate: String?
+    var quickEntry = false
+    private enum Input: Hashable { case subject, detail }
+    @FocusState private var focused: Input?
     @State private var subject = ""
     @State private var text = ""
     @State private var due = Date().addingTimeInterval(86400)
     @State private var optional = false
     @State private var additional = true
     @State private var minutes = 20
+    @State private var difficulty = 2
+    @State private var manualTime = false
     @State private var solution = ""
     @State private var selected: Set<String> = []
     var body: some View {
         Form {
-            Section("Условие") { TextField("Предмет", text: $subject); TextField("Что задано?", text: $text, axis: .vertical).lineLimit(4...12); DatePicker("Срок", selection: $due); Stepper("Около \(minutes) минут", value: $minutes, in: 5...240, step: 5) }
+            Section("Условие") { TextField("Предмет", text: $subject).focused($focused, equals: .subject).submitLabel(.next).onSubmit { focused = .detail }; TextField("Что задано?", text: $text, axis: .vertical).focused($focused, equals: .detail).lineLimit(4...12); DatePicker("Срок", selection: $due); Stepper("Около \(minutes) минут", value: Binding(get: { minutes }, set: { minutes = $0; manualTime = true }), in: 5...240, step: 5) }
+            Picker("Сложность", selection: $difficulty) {
+                Text("Легко").tag(1); Text("Обычно").tag(2); Text("Сложно").tag(3)
+            }
+            .onChange(of: difficulty) { _, _ in suggestDuration() }
+            .onChange(of: subject) { _, _ in suggestDuration() }
             Section { Toggle("Дополнительное ДЗ", isOn: $additional); Toggle("Необязательное", isOn: $optional) }
             Section("Материалы для решения") {
                 ForEach(store.data.materials) { m in Button { if selected.contains(m.id) { selected.remove(m.id) } else { selected.insert(m.id) } } label: { HStack { Text(m.title); Spacer(); if selected.contains(m.id) { Image(systemName: "checkmark") } } } }
             }
             if existing != nil { Section("Можно поправить чистовой ответ") { TextEditor(text: $solution).frame(minHeight: 140) } }
-        }.navigationTitle(existing == nil ? "Новое задание" : "Изменить задание")
+        }.motionStage(.editor).navigationTitle(existing == nil ? "Новое задание" : "Изменить задание")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена", systemImage: "xmark") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Сохранить", systemImage: "checkmark") { save() }.disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
             .onAppear {
-                if let e = existing { subject = e.subject; text = e.text; due = e.due; optional = e.optional; additional = e.additional; minutes = e.estimateMinutes; solution = e.solution; selected = Set(e.sourceIDs) }
+                if let e = existing { subject = e.subject; text = e.text; due = e.due; optional = e.optional; additional = e.additional; minutes = e.estimateMinutes; difficulty = e.difficulty ?? 2; solution = e.solution; selected = Set(e.sourceIDs) }
                 else {
                     text = initialText; subject = initialSubject
+                    if quickEntry { focused = initialSubject.isEmpty ? .subject : .detail }
                     if let id = initialSourceID { selected.insert(id) }
                     if let date = initialDueDate { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: store.data.preferences.timeZoneID); f.dateFormat = "yyyy-MM-dd HH:mm"; if let value = f.date(from: date + " 23:59") { due = value } }
                 }
             }
     }
+    private func suggestDuration() {
+        guard existing == nil, !manualTime else { return }
+        let history = store.data.homework.filter { $0.state == .done && $0.subject == subject && ($0.difficulty ?? 2) == difficulty }.compactMap(\.spentSeconds).filter { $0 >= 60 }.suffix(5)
+        let typical = history.isEmpty ? [10, 20, 40][difficulty-1] : history.reduce(0,+) / history.count / 60
+        minutes = min(240, max(5, ((typical + 2) / 5) * 5))
+    }
     private func save() {
         var h = existing ?? Homework(subject: subject, text: text, due: due)
         let changed = h.subject != subject || h.text != text || Set(h.sourceIDs) != selected
-        h.subject = subject; h.text = text; h.due = due; h.optional = optional; h.additional = additional; h.estimateMinutes = minutes; h.sourceIDs = Array(selected); h.solution = solution
+        h.subject = subject; h.text = text; h.due = due; h.optional = optional; h.additional = additional; h.estimateMinutes = minutes; h.difficulty = difficulty; h.sourceIDs = Array(selected); h.solution = solution
         if changed && h.state != .done { h.state = .pending; h.solution = ""; h.explanation = ""; h.error = "" }
         h.updatedAt = Date(); if existing?.origin == "СГО 73" && changed { h.origin = "СГО 73 · изменено вручную" }
         store.upsert(h); dismiss()

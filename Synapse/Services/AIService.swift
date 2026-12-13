@@ -11,6 +11,8 @@ final class APIRedirectGuard: NSObject, URLSessionTaskDelegate {
 }
 actor AIService {
     static let shared = AIService()
+    private var running = false
+    private var cached: (key: String, request: Data, endpoint: URL, result: String, time: Date)?
     private let session: URLSession
     private let keyProvider: @Sendable () -> String?
     init(session: URLSession? = nil, keyProvider: @escaping @Sendable () -> String? = { Vault.read("ai-key") }) {
@@ -18,14 +20,24 @@ actor AIService {
         self.session = session ?? URLSession(configuration: c, delegate: APIRedirectGuard(), delegateQueue: nil)
         self.keyProvider = keyProvider
     }
-    func complete(messages: [[String: String]], preferences p: Preferences, usedToday: Int, json: Bool = false) async throws -> AIReply {
+    func complete(messages: [[String: String]], preferences p: Preferences, usedToday: Int, json: Bool = false, reuse: Bool = false, responseLimit: Int? = nil) async throws -> AIReply {
         guard let key = keyProvider(), !key.isEmpty else { throw SynapseError.message("Добавь API-ключ в Профиль → ИИ") }
         guard !p.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SynapseError.message("Укажи название модели в настройках ИИ") }
         guard usedToday < p.dailyTokenLimit else { throw SynapseError.message("Дневной лимит токенов достигнут") }
         guard let base = URL(string: p.apiBase), base.scheme == "https", base.host != nil, base.user == nil else { throw SynapseError.message("API-адрес должен быть HTTPS, например https://api.openai.com/v1") }
         var r = URLRequest(url: base.appendingPathComponent("chat/completions"))
         r.httpMethod = "POST"; r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization"); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var body: [String: Any] = ["model": p.model, "messages": messages, "max_completion_tokens": min(4096, max(1, p.dailyTokenLimit - usedToday))]
+        let ceiling = responseLimit ?? (p.shortAnswers == false ? 4096 : json ? 1500 : 800)
+        let requestID = try JSONSerialization.data(withJSONObject: [p.model, messages, ceiling] as [Any], options: [.sortedKeys])
+        if reuse, json, let hit = cached, hit.key == key, hit.endpoint == base, hit.request == requestID, Date().timeIntervalSince(hit.time) < 600 {
+            return AIReply(text: hit.result, usage: UsageRecord(model: p.model, input: 0, output: 0))
+        }
+        guard !running else { throw SynapseError.message("Запрос уже выполняется") }
+        let inputEstimate = Self.estimate(messages)
+        let available = p.dailyTokenLimit - usedToday - inputEstimate
+        guard available >= 64 else { throw SynapseError.message("Мало токенов до дневного лимита. Сократите запрос.") }
+        running = true; defer { running = false }
+        var body: [String: Any] = ["model": p.model, "messages": messages, "max_completion_tokens": min(ceiling, available)]
         if json { body["response_format"] = ["type": "json_object"] }
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (bytes, response) = try await session.data(for: r)
@@ -37,8 +49,16 @@ actor AIService {
         let obj = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
         guard let choices = obj?["choices"] as? [[String: Any]], let first = choices.first,
               let message = first["message"] as? [String: Any], let text = message["content"] as? String, !text.isEmpty else { throw SynapseError.message("Модель вернула пустой ответ") }
-        let usage = obj?["usage"] as? [String: Int] ?? [:]
-        return AIReply(text: text, usage: UsageRecord(model: p.model, input: usage["prompt_tokens"] ?? 0, output: usage["completion_tokens"] ?? 0))
+        let usage = obj?["usage"] as? [String: Any]
+        let input = (usage?["prompt_tokens"] as? Int) ?? inputEstimate
+        let output = (usage?["completion_tokens"] as? Int) ?? max(1, text.utf8.count / 3)
+        if reuse && json && (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil {
+            cached = (key, requestID, base, text, Date())
+        }
+        return AIReply(text: text, usage: UsageRecord(model: p.model, input: input, output: output))
+    }
+    static func estimate(_ messages: [[String: String]]) -> Int {
+        6 + messages.reduce(0) { $0 + 5 + (($1["content"]?.utf8.count ?? 0) + 2) / 3 }
     }
 }
 struct SolutionPayload: Decodable {

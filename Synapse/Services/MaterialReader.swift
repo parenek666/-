@@ -42,14 +42,15 @@ enum MaterialReader {
             return lowConfidence > 0 ? "[Есть неуверенно распознанные строки — проверь текст]\n" + body : body
         }.value
     }
-    static func relevantText(subject: String, query: String, materials: [Material]) -> String {
+    static func relevantText(subject: String, query: String, materials: [Material], linked: Bool = false) -> String {
         let terms = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 })
-        let candidates = materials.filter { $0.subject == subject || $0.subject.isEmpty }.flatMap { m in
+        let candidates = materials.filter { linked || $0.subject == subject }.flatMap { m in
             m.text.components(separatedBy: "\n\n").map { part -> (String, Int) in
-                let score = terms.reduce(0) { $0 + (part.lowercased().contains($1) ? 1 : 0) }
+                let normalized = part.lowercased()
+                let score = terms.reduce(0) { $0 + (normalized.contains($1) ? 1 : 0) }
                 return ("Материал: \(m.title)\n\(part)", score)
             }
-        }.sorted { $0.1 > $1.1 }
-        return String(candidates.prefix(6).map(\.0).joined(separator: "\n\n").prefix(18000))
+        }.filter { linked || $0.1 > 0 }.sorted { $0.1 > $1.1 }
+        return String(candidates.prefix(3).map(\.0).joined(separator: "\n\n").prefix(linked ? 6000 : 2800))
     }
 }

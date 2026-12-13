@@ -2,44 +2,74 @@ import SwiftUI
 
 struct OnboardingView: View {
     @EnvironmentObject var store: AppStore
-    @State private var step = 0
-    var title: String { ["Привет.\nЯ SYNAPSE.", "Твой ключ.\nТвой помощник.", "Что у нас\nпо урокам?", "Кидай сюда\nвсё нужное.", "Твой цвет.\nТвоя форма."][step] }
+    @Environment(\.accessibilityReduceMotion) var reduced
+    @State private var setup = false
     var body: some View {
+        let p = store.data.preferences
         NavigationStack {
-            Screen {
-                HStack { Text("S Y N A P S E").font(.synapse(12)).tracking(3); Spacer(); Text("\(step + 1) / 5").font(.synapse(12)).foregroundStyle(.secondary) }.padding(.top, 12)
-                GlowTitle(text: title, size: 38).padding(.top, 24)
-                switch step {
-                case 0:
-                    Text("Расписание, задания и материалы — в одном ритме с тобой.").font(.synapse(16, .medium)).foregroundStyle(.secondary)
-                    Image("BrandIcon").resizable().scaledToFit().frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 30)).frame(maxWidth: .infinity).padding(.vertical, 30)
-                    GlassCard { Text("Настроим один раз").font(.synapse(21, .bold)); Text("01 · Подключим ИИ\n\n02 · Добавим расписание и учебники\n\n03 · Выберем атмосферу").font(.synapse(15)).padding(.top, 12) }
-                case 1:
-                    Text("Вставь ключ своего провайдера и укажи модель. Ключ хранится в Keychain на iPhone.").font(.synapse(15)).foregroundStyle(.secondary)
-                    NavigationLink { AISettingsView() } label: { GlassCard { Label("Подключить ИИ", systemImage: "key.horizontal").font(.synapse(21, .bold)); Text(Vault.read("ai-key") == nil ? "Провайдер → ключ → модель → проверка" : "Ключ сохранён · можно проверить подключение").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                    Text("При запросе выбранное условие и подходящие фрагменты учебника отправляются указанному тобой провайдеру. Расход ограничивается дневным лимитом.").font(.synapse(13)).foregroundStyle(.secondary)
-                case 2:
-                    Text("Подключи СГО 73 через Госуслуги либо добавь расписание из фото. Результат распознавания нужно подтвердить.").font(.synapse(15)).foregroundStyle(.secondary)
-                    NavigationLink { SGOSettingsView() } label: { GlassCard { Label("Войти в СГО 73", systemImage: "building.2").font(.synapse(21, .bold)); Text(store.data.school.message).font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                    Button { store.showCapture = true } label: { GlassCard { Label("Загрузить фото или PDF", systemImage: "doc.badge.plus"); Text("После загрузки: Исходники → материал → Распознать как расписание").font(.synapse(12)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                    NavigationLink("Добавить уроки вручную", destination: ScheduleView())
-                case 3:
-                    Text("Добавляй учебники, листы с заданиями и фото доски. Текст распознаётся на устройстве; предмет и срок можно уточнить.").font(.synapse(15)).foregroundStyle(.secondary)
-                    PrimaryButton(title: "Добавить материалы", symbol: "plus") { store.showCapture = true }
-                    ForEach(store.data.materials.suffix(4)) { m in GlassCard { Text(m.title).font(.synapse(17)); Text(m.kind.rawValue).font(.synapse(12)).foregroundStyle(.secondary) } }
-                    Text("Материалов: \(store.data.materials.count)").font(.synapse(13)).foregroundStyle(.secondary)
-                default:
-                    NavigationLink { ThemeSettingsView() } label: { GlassCard { Text("Выбрать тему и свечение").font(.synapse(22, .bold)); Text("Spectrum · Aurora · Ion · Halo · NOIR · MIST\nЦвет, форма, deep glow, раскладка кнопок").font(.synapse(13)).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                    TextField("Как тебя называть?", text: $store.data.preferences.name).textFieldStyle(.roundedBorder)
-                    GlassCard { Label(store.data.school.lastSync == nil ? "СГО можно подключить позже" : "СГО подключён", systemImage: "checkmark.circle"); Label(Vault.read("ai-key") == nil ? "ИИ можно подключить позже" : "API-ключ сохранён", systemImage: "key"); Text("Ты всегда можешь вернуться к этим настройкам в профиле.").font(.synapse(13)).foregroundStyle(.secondary) }
+            Screen(.welcome) {
+                HStack {
+                    SynapseMark().stroke(p.accent, lineWidth: 4).frame(width: 29, height: 24)
+                    MotionText(text: "SYNAPSE", style: .tracking).font(.caption.bold()).tracking(2.5)
+                    Spacer()
+                    Button("Пропустить") { finish() }.frame(minHeight: 44)
                 }
-                HStack(spacing: 8) { ForEach(0..<5) { n in Capsule().fill(n <= step ? Color(hex: store.data.preferences.secondaryHex) : .primary.opacity(0.12)).frame(height: 3) } }.padding(.top, 28)
-                PrimaryButton(title: step == 4 ? "Открыть SYNAPSE" : step == 0 ? "Начать настройку" : "Продолжить") {
-                    if step == 4 { store.updatePreferences { $0.onboarded = true } }
-                    else { withAnimation(.easeInOut(duration: 0.25)) { step += 1 } }
+                if !setup {
+                    if p.theme == .prism && !p.quiet && p.form != .none {
+                        CrystalArt(index: 5, p: p).frame(height: 188).frame(maxWidth: .infinity)
+                    } else { Fold(p: p).frame(height: p.form == .none || p.quiet ? 15 : 188).padding(.horizontal, -p.gutter) }
+                    GlowTitle(text: "Как вас зовут?", size: 40)
+                    TextField("Имя", text: $store.data.preferences.name).font(.title3).padding(.vertical, 12)
+                    Text("Можно оставить пустым.").font(.caption).foregroundStyle(.secondary)
+                    PrimaryButton(title: "Дальше") { withAnimation(p.transition(reduced)) { setup = true } }
+                } else {
+                    GlowTitle(text: "Расписание")
+                    NavigationLink { SGOSettingsView() } label: {
+                        SectionBlock { Label("Сетевой город", systemImage: "building.2"); Text(store.data.school.message).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    Button("Фото или PDF", systemImage: "doc.viewfinder") { store.showCapture = true }
+                    if !store.data.materials.isEmpty { Text("Загружено · \(store.data.materials.count). Проверьте текст во входящих.").font(.caption) }
+                    NavigationLink("Помощник и лимиты", destination: AISettingsView())
+                    NavigationLink("Время и уведомления", destination: AutomationSettingsView())
+                    Text("Уроки можно добавить вручную или загрузить из «Сетевого города».").font(.footnote).foregroundStyle(.secondary)
+                    TextField("Часовой пояс", text: $store.data.preferences.timeZoneID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    PrimaryButton(title: "Открыть дневник") { finish() }.disabled(TimeZone(identifier: p.timeZoneID) == nil)
+                    Button("Назад") { withAnimation(p.transition(reduced)) { setup = false } }
                 }
-                if step > 0 { HStack { Button("Назад") { step -= 1 }; Spacer(); if step < 4 { Button("Настроить позже") { step += 1 } } }.font(.synapse(12)).foregroundStyle(.secondary) }
-            }.navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar)
+            }.toolbar(.hidden, for: .navigationBar)
+        }
+    }
+    func finish() {
+        store.tab = -1
+        store.updatePreferences {
+            if TimeZone(identifier: $0.timeZoneID) == nil { $0.timeZoneID = TimeZone.current.identifier }
+            $0.onboarded = true
+        }
+    }
+}
+struct ThemeRail: View {
+    @Namespace private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 19) {
+                ForEach(ThemePreset.allCases) { t in
+                    Button { store.updatePreferences { $0.apply(t) } } label: {
+                        VStack(spacing: 9) {
+                            RoundedRectangle(cornerRadius: 4).fill(Color(hex: t.primary)).frame(width: 70, height: 26)
+                                .overlay { if store.data.preferences.theme == t { ZStack {
+                                        RoundedRectangle(cornerRadius: 7).stroke(.primary, lineWidth: 1.5)
+                                            .padding(-4).matchedGeometryEffect(id: "swatch", in: palette)
+                                        Image(systemName: "checkmark").foregroundStyle(t.light ? .white : .black)
+                                            .transition(.opacity.combined(with: .scale(scale: 0.75)))
+                                    } } }
+                            Text(t.rawValue).font(.caption).foregroundStyle(.primary)
+                        }
+                    }.buttonStyle(InkPress())
+                }
+            }.padding(.vertical, 8).padding(.horizontal, 5)
+            .animation(store.data.preferences.transition(reduced), value: store.data.preferences.theme)
         }
     }
 }
