@@ -268,6 +268,8 @@ struct SectionBlock<Content: View>: View {
                 block.opacity(animateScroll && !phase.isIdentity ? 0.88 : 1)
                     .scaleEffect(x: animateScroll && !phase.isIdentity ? 0.991 : 1,
                                  y: animateScroll && !phase.isIdentity ? 1.004 : 1)
+                    .rotation3DEffect(.degrees(animateScroll ? phase.value * -5 : 0), axis: (x: 1, y: 0, z: 0), perspective: 0.2)
+                    .blur(radius: animateScroll ? abs(CGFloat(phase.value)) * 0.75 : 0)
                     .offset(y: animateScroll ? CGFloat(phase.value) * 4 : 0)
             }
     }

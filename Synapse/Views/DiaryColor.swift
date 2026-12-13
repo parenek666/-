@@ -85,3 +85,45 @@ struct BookmarkFlight: ViewModifier {
         }
     }
 }
+
+// A single, non-interactive canvas draws the refracted edge during a palette change.
+struct InkWave: View {
+    let index: Int
+    let tint: Color
+    var body: some View {
+        Color.clear.keyframeAnimator(initialValue: 0.0, trigger: index) { base, t in
+            base.overlay {
+                if t > 0 && t < 1 { wave(CGFloat(t)) }
+            }
+        } keyframes: { _ in
+            LinearKeyframe(0.0, duration: 0.18)
+            CubicKeyframe(0.4, duration: 0.52)
+            CubicKeyframe(1.0, duration: 0.92)
+            LinearKeyframe(0.0, duration: 0)
+        }
+    }
+
+    private func wave(_ t: CGFloat) -> some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            let focus = CGPoint(x: w * 0.5, y: h - 48)
+            let reach = hypot(h, w * 0.5)
+            let radius = reach * t
+            let intensity = Double(sin(t * .pi))
+            let colors = Gradient(colors: [.clear, tint.opacity(0.12 * intensity), .white.opacity(0.24 * intensity), .clear])
+            let light = GraphicsContext.Shading.radialGradient(colors, center: focus, startRadius: max(0, radius - 110), endRadius: radius + 14)
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: light)
+            for i in 0..<33 {
+                let angle = CGFloat(i) * 0.091 + 0.11
+                let speed = 0.75 + CGFloat(i % 7) * 0.055
+                let distance = radius * speed
+                let x = cos(angle), y = -sin(angle)
+                let tail = 5 + 28 * sin(t * .pi)
+                var path = Path()
+                path.move(to: CGPoint(x: focus.x + x * distance, y: focus.y + y * distance))
+                path.addLine(to: CGPoint(x: focus.x + x * (distance + tail), y: focus.y + y * (distance + tail)))
+                ctx.stroke(path, with: .color(tint.opacity(0.32 * intensity)), lineWidth: 1.4)
+            }
+        }
+    }
+}

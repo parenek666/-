@@ -91,8 +91,11 @@ struct SynapseApp: App {
                     guard phase == .active else { return }
                     for id in WidgetBridge.consumeCompletions() { if let i = store.data.homework.firstIndex(where: { $0.id == id }) { store.data.homework[i].state = .done } }
                     store.save()
+                    store.startAutomation()
                     var lastPoll = Date()
                     while !Task.isCancelled {
+                        store.resumeIfDue()
+                        await store.retrySchoolIfNeeded()
                         if store.data.preferences.liveActivities {
                             try? await SystemServices.liveLesson(SchoolClock.current(store.effectiveLessons, at: Date()), next: SchoolClock.next(store.effectiveLessons, at: Date()))
                         }

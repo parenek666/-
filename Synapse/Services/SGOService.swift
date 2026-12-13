@@ -43,7 +43,9 @@ final class SGOService {
             request.setValue(Self.base.absoluteString + "/", forHTTPHeaderField: "Referer")
             let (d, res) = try await session.data(for: request)
             guard let http = res as? HTTPURLResponse else { throw SynapseError.message("СГО не ответил") }
-            if http.statusCode == 401 || (300..<400).contains(http.statusCode) { throw SchoolLoginRequired() }
+            let landedOnLogin = http.mimeType == "text/html" &&
+                (http.url?.path.lowercased().contains("login") == true || http.url?.path == "/")
+            if http.statusCode == 401 || (300..<400).contains(http.statusCode) || landedOnLogin { throw SchoolLoginRequired() }
             if http.statusCode == 403 { throw SynapseError.message("СГО ограничил доступ. Проверьте профиль ученика на портале.") }
             // Persist only the portal's own successful cookie rotations, with original expiry.
             if (200..<300).contains(http.statusCode), let url = http.url, url.host == Self.host,

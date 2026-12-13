@@ -125,7 +125,9 @@ final class AppStore: ObservableObject {
     }
     func complete(_ id: String) {
         guard let i = data.homework.firstIndex(where: { $0.id == id }) else { return }
-        data.homework[i].state = data.homework[i].state == .done ? .pending : .done
+        let reopen = data.homework[i].state == .done
+        data.homework[i].state = reopen ? (data.homework[i].solution.isEmpty ? .pending : .ready) : .done
+        if reopen { startAutomation() }
         data.homework[i].updatedAt = Date(); save()
     }
     func importMaterial(url: URL, subject: String, kind: SourceKind) async {
@@ -198,8 +200,20 @@ final class AppStore: ObservableObject {
                 data.homework[idx].state = Task.isCancelled ? .pending : .failed; data.homework[idx].error = Task.isCancelled ? "" : error.localizedDescription
             }
             if !Task.isCancelled {
-                if error is ProviderPause || error is URLError || tokensToday >= p.dailyTokenLimit ||
-                    error.localizedDescription.contains("лимит") { queuePause = error.localizedDescription }
+                if error is ProviderPause {
+                    queuePause = error.localizedDescription
+                } else if tokensToday >= p.dailyTokenLimit || error.localizedDescription.contains("лимит") {
+                    let cal = SchoolClock.calendar(p.timeZoneID)
+                    resumeAfter = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))
+                    resumeID = id
+                    queuePause = "Лимит на сегодня исчерпан. Продолжу завтра."
+                } else if let network = error as? URLError {
+                    queuePause = network.localizedDescription
+                    if automatic && network.code == .notConnectedToInternet {
+                        resumeAfter = Date().addingTimeInterval(90)
+                        resumeID = id
+                    }
+                }
                 if !automatic { notice = error.localizedDescription }
             }
         }
@@ -251,12 +265,26 @@ final class AppStore: ObservableObject {
         return "Сейчас \(f.string(from: Date())). Ближайшие уроки \(agenda). ДЗ \(work)"
     }
     var schoolLoginActive = false
+    private var schoolRevision = UUID()
+    private var retrySchoolAfter: Date?
+    func retrySchoolIfNeeded() async {
+        guard let date = retrySchoolAfter, date <= Date(), !schoolLoginActive, !busy else { return }
+        retrySchoolAfter = nil
+        await syncSchool(automatic: true)
+    }
     func syncSchool(automatic: Bool = false) async {
         guard !schoolLoginActive, !busy else { return }
         if automatic && (data.school.requiresSignIn == true || Date().timeIntervalSince(data.school.lastSync ?? .distantPast) < 90) { return }
+        let revision = schoolRevision
         do { try await importDiary() }
         catch {
-            if Task.isCancelled { return }
+            if Task.isCancelled || revision != schoolRevision { return }
+            if error is URLError {
+                retrySchoolAfter = Date().addingTimeInterval(90)
+                data.school.message = "Нет связи с СГО. Повторю обновление автоматически."
+                save()
+                return
+            }
             if error is SchoolLoginRequired { data.school.requiresSignIn = true }
             data.school.message = error.localizedDescription
             if !automatic && !(error is SchoolLoginRequired) { notice = error.localizedDescription }
@@ -266,6 +294,7 @@ final class AppStore: ObservableObject {
 
     // Only commit a new account once the existing diary sync has succeeded.
     func importDiary(candidate: String? = nil) async throws {
+        let revision = schoolRevision
         guard !busy else { throw SynapseError.message("Идёт обновление. Повторите через несколько секунд.") }
         busy = true; defer { busy = false }
         do {
@@ -274,6 +303,8 @@ final class AppStore: ObservableObject {
             let end = cal.date(byAdding: .day, value: 13, to: today)!
             let imported = try await SGOService.shared.sync(studentID: data.school.studentID, zoneID: data.preferences.timeZoneID, from: today, to: end, candidate: candidate)
             try Task.checkCancellation()
+            guard revision == schoolRevision else { throw CancellationError() }
+            retrySchoolAfter = nil
             if let candidate { try Vault.save(candidate, key: "sgo-at") }
             data.school.requiresSignIn = false
             students = imported.students
@@ -300,6 +331,7 @@ final class AppStore: ObservableObject {
         }
     }
     func disconnectSchool() async {
+        schoolRevision = UUID(); retrySchoolAfter = nil
         Vault.delete("sgo-at"); data.school = SGOConnection(); students = []
         let store = WKWebsiteDataStore.default()
         let cookies = await store.httpCookieStore.allCookies()
@@ -315,7 +347,20 @@ final class AppStore: ObservableObject {
         }
     }
     func cancelSolution() { manualRequest?.cancel(); autoTask?.cancel() }
-    @Published var queuePause: String?
+    private var resumeAfter: Date?
+    private var resumeID: String?
+    func resumeIfDue(now: Date = Date()) {
+        guard automationEnabled, let date = resumeAfter, now >= date else { return }
+        if let i = data.homework.firstIndex(where: { $0.id == resumeID && $0.state == .failed }) {
+            data.homework[i].state = .pending
+            data.homework[i].error = ""
+        }
+        queuePause = nil
+        startAutomation()
+    }
+    @Published var queuePause: String? {
+        didSet { if queuePause == nil { resumeAfter = nil; resumeID = nil } }
+    }
     var automationEnabled: Bool {
         let p = data.preferences
         return p.autoSolve && p.sendSchoolContext
@@ -348,7 +393,12 @@ final class AppStore: ObservableObject {
                     continue
                 }
                 guard let h = self.pending.first(where: { $0.state == .pending }) else { return }
-                guard self.tokensToday < self.data.preferences.dailyTokenLimit else { return }
+                guard self.tokensToday < self.data.preferences.dailyTokenLimit else {
+                    let cal = SchoolClock.calendar(self.data.preferences.timeZoneID)
+                    self.resumeAfter = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))
+                    self.queuePause = "Лимит на сегодня исчерпан. Продолжу завтра."
+                    return
+                }
                 await self.solve(h.id, automatic: true)
             }
         }

@@ -140,6 +140,9 @@ struct DiaryShell: View {
             .overlay(alignment: .top) { Divider() }
         }
         .background(p.paper.ignoresSafeArea())
+        .overlay {
+            if moving { InkWave(index: p.inkIndex, tint: p.accent).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
+        }
         .animation(moving ? .easeInOut(duration: 0.92) : nil, value: p.inkIndex)
         .animation(moving ? .spring(duration: 0.32, bounce: 0.07) : nil, value: index)
     }
