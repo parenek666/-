@@ -10,6 +10,8 @@ struct SGOImport {
     var yearID: Int
     var lessons: [Lesson]
     var homework: [Homework]
+    var marks: [GradePoint] = []
+    var gradesFrom: String?
 }
 struct SGOAttachment: Identifiable {
     var id: Int
@@ -28,7 +30,7 @@ final class SGOService {
     static let base = URL(string: "https://sgo.cit73.ru")!
     private var syncing = false
 
-    func sync(studentID: Int?, zoneID: String, from: Date, to: Date, candidate: String? = nil) async throws -> SGOImport {
+    func sync(studentID: Int?, zoneID: String, from: Date, to: Date, candidate: String? = nil, loadMarks: Bool = false) async throws -> SGOImport {
         guard !syncing else { throw SynapseError.message("Синхронизация СГО уже выполняется") }
         syncing = true; defer { syncing = false }
         guard let token = candidate ?? Vault.read("sgo-at"), !token.isEmpty else { throw SynapseError.message("Сначала войди в СГО 73 через Госуслуги") }
@@ -45,7 +47,7 @@ final class SGOService {
             guard let http = res as? HTTPURLResponse else { throw SynapseError.message("СГО не ответил") }
             let landedOnLogin = http.mimeType == "text/html" &&
                 (http.url?.path.lowercased().contains("login") == true || http.url?.path == "/")
-            if http.statusCode == 401 || (300..<400).contains(http.statusCode) || landedOnLogin { throw SchoolLoginRequired() }
+            if http.statusCode == 401 || landedOnLogin { throw SchoolLoginRequired() }
             if http.statusCode == 403 { throw SynapseError.message("СГО ограничил доступ. Проверьте профиль ученика на портале.") }
             // Persist only the portal's own successful cookie rotations, with original expiry.
             if (200..<300).contains(http.statusCode), let url = http.url, url.host == Self.host,
@@ -58,7 +60,12 @@ final class SGOService {
             guard (200..<300).contains(http.statusCode), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw SynapseError.message("СГО изменил API или временно недоступен (\(http.statusCode)). Сохранённые данные доступны офлайн.") }
             return o
         }
-        let info = try await get("student/diary/init")
+        let info: [String:Any]
+        do { info = try await get("student/diary/init") }
+        catch is SchoolLoginRequired where candidate == nil {
+            try await Task.sleep(for: .seconds(2))
+            info = try await get("student/diary/init")
+        }
         let students = (info["students"] as? [[String: Any]] ?? []).compactMap { s -> SchoolIdentity? in
             guard let id = (s["studentId"] as? NSNumber)?.intValue else { return nil }
             return SchoolIdentity(id: id, name: s["nickName"] as? String ?? s["name"] as? String ?? "Ученик \(id)")
@@ -70,7 +77,20 @@ final class SGOService {
         let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd"; formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(identifier: zoneID)
         let json = try await get("student/diary", [URLQueryItem(name: "studentId", value: String(selected.id)), URLQueryItem(name: "yearId", value: String(yearID)), URLQueryItem(name: "weekStart", value: formatter.string(from: from)), URLQueryItem(name: "weekEnd", value: formatter.string(from: to)), URLQueryItem(name: "withLaAssigns", value: "true")])
         let parsed = try SGONormalizer.parse(json, zoneID: zoneID)
-        return SGOImport(students: students, studentID: selected.id, yearID: yearID, lessons: parsed.0, homework: parsed.1)
+        var result = SGOImport(students: students, studentID: selected.id, yearID: yearID, lessons: parsed.0, homework: parsed.1)
+        result.marks = SGONormalizer.grades(json)
+        if loadMarks {
+            let start = SchoolClock.calendar(zoneID).date(byAdding: .day, value: -13, to: from)!
+            let since = formatter.string(from: start)
+            let query = ["studentId": String(selected.id), "yearId": String(yearID),
+                         "weekStart": since, "weekEnd": formatter.string(from: from), "withLaAssigns": "true"]
+            if let history = try? await get("student/diary", query.map { URLQueryItem(name:$0.key,value:$0.value) }),
+               history["weekDays"] is [[String:Any]] {
+                result.gradesFrom = since
+                result.marks += SGONormalizer.grades(history)
+            }
+        }
+        return result
     }
     private func attachmentRequest(path: String, method: String = "GET", body: [String: Any]? = nil, studentID: Int? = nil) async throws -> Data {
         guard let token = Vault.read("sgo-at") else { throw SynapseError.message("Нужен повторный вход в СГО") }
@@ -83,9 +103,20 @@ final class SGOService {
         var r = URLRequest(url: u.url!); r.httpMethod = method; r.setValue(token, forHTTPHeaderField: "at"); r.setValue(Self.base.absoluteString, forHTTPHeaderField: "Referer")
         if let body { r.httpBody = try JSONSerialization.data(withJSONObject: body); r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let (bytes, response) = try await session.data(for: r)
+        if (response as? HTTPURLResponse)?.statusCode == 401 { throw SchoolLoginRequired() }
         guard let h = response as? HTTPURLResponse, (200..<300).contains(h.statusCode) else { throw SynapseError.message("СГО не отдал вложение. Проверь сессию и доступ к файлу.") }
+        if let url = h.url, url.host == Self.host, let fields = h.allHeaderFields as? [String:String], token == Vault.read("sgo-at") {
+            for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+                where cookie.domain == Self.host || cookie.domain == "." + Self.host {
+                await WKWebsiteDataStore.default().httpCookieStore.setCookie(cookie)
+            }
+        }
         guard bytes.count <= 100 * 1024 * 1024 else { throw SynapseError.message("Вложение больше 100 МБ") }
         return bytes
+    }
+    func checkDiary() async throws {
+        guard !syncing else { return }
+        _ = try await attachmentRequest(path: "student/diary/init")
     }
     func attachments(assignment: Int, studentID: Int) async throws -> [SGOAttachment] {
         let bytes = try await attachmentRequest(path: "student/diary/get-attachments", method: "POST", body: ["assignId": [assignment]], studentID: studentID)
@@ -138,5 +169,27 @@ enum SGONormalizer {
             }
         }
         return (lessons.sorted { $0.start < $1.start }, work)
+    }
+}
+
+extension SGONormalizer {
+    static func grades(_ json: [String:Any]) -> [GradePoint] {
+        var list = [GradePoint]()
+        for day in json["weekDays"] as? [[String:Any]] ?? [] {
+            guard let stamp = day["date"] as? String else { continue }
+            let date = String(stamp.prefix(10))
+            for lesson in day["lessons"] as? [[String:Any]] ?? [] {
+                guard let subject = (lesson["subjectName"] ?? lesson["subject"]) as? String else { continue }
+                let assignments = lesson["assignments"] as? [[String:Any]] ?? []
+                for (i,a) in assignments.enumerated() {
+                    guard let raw = a["mark"] else { continue }
+                    let mark = raw as? [String:Any]
+                    guard let value = Int(String(describing: mark?["mark"] ?? mark?["value"] ?? raw)), (1...5).contains(value) else { continue }
+                    let key = a["id"] ?? a["assignmentId"] ?? "\(lesson["lessonId"] ?? lesson["number"] ?? "")-\(i)"
+                    list.append(GradePoint(id:"\(date)|\(subject)|\(key)",subject:subject,date:date,value:value))
+                }
+            }
+        }
+        return list
     }
 }

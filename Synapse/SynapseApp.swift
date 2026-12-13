@@ -51,7 +51,7 @@ struct SynapseApp: App {
                 let previous = store.data.school.lastSync
                 if connected { await store.syncSchool(automatic: true) }
                 if connected && store.data.school.requiresSignIn != true {
-                    SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
+                    SystemServices.scheduleRefresh(minutes: 15)
                 }
                 let fresh = Date().timeIntervalSince(store.data.school.lastSync ?? .distantPast) < 90
                 task.setTaskCompleted(success: !Task.isCancelled && store.data.school.requiresSignIn != true && (!connected || fresh || previous != store.data.school.lastSync))
@@ -98,6 +98,9 @@ struct SynapseApp: App {
                     for id in WidgetBridge.consumeCompletions() { if let i = store.data.homework.firstIndex(where: { $0.id == id }) { store.data.homework[i].state = .done } }
                     store.save()
                     store.startAutomation()
+                    if Vault.read("sgo-at") != nil && Date().timeIntervalSince(store.data.school.lastSync ?? .distantPast) >= 300 {
+                        await store.syncSchool(automatic: true)
+                    }
                     var lastPoll = Date()
                     while !Task.isCancelled {
                         store.resumeIfDue()
@@ -116,10 +119,10 @@ struct SynapseApp: App {
                 .onChange(of: phase) { _, value in
                     if value == .active {
                         DeviceGate.shared.activate()
-                        Task { if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }; store.startAutomation() }
+                        store.startAutomation()
                     } else if value == .background { DeviceGate.shared.background(); store.save()
                         if Vault.read("sgo-at") != nil && store.data.school.requiresSignIn != true {
-                            SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
+                            SystemServices.scheduleRefresh(minutes: 15)
                         }
                     }
                 }

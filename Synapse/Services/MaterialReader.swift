@@ -42,15 +42,68 @@ enum MaterialReader {
             return lowConfidence > 0 ? "[Есть неуверенно распознанные строки — проверь текст]\n" + body : body
         }.value
     }
+    static func subjectKey(_ s: String) -> String {
+        let v = s.lowercased().replacingOccurrences(of:"ё",with:"е").filter(\.isLetter)
+        if v.hasPrefix("рус") { return "русский" }
+        if v.hasPrefix("англ") { return "английский" }
+        if v.hasPrefix("матем") { return "математика" }
+        if v.contains("истори") { return "история" }
+        return v
+    }
+
+    static func pageNumber(_ s: String) -> Int? {
+        guard let hit = s.lowercased().range(of: #"\b(?:стр(?:аниц[аеуы]?)?\.?|с\.)\s*\d{1,4}\b"#,options:.regularExpression) else { return nil }
+        return Int(s[hit].filter(\.isNumber))
+    }
+
     static func relevantText(subject: String, query: String, materials: [Material], linked: Bool = false) -> String {
-        let terms = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 })
-        let candidates = materials.filter { linked || $0.subject == subject }.flatMap { m in
-            m.text.components(separatedBy: "\n\n").map { part -> (String, Int) in
-                let normalized = part.lowercased()
-                let score = terms.reduce(0) { $0 + (normalized.contains($1) ? 1 : 0) }
-                return ("Материал: \(m.title)\n\(part)", score)
+        let key = subjectKey(subject)
+        let page = pageNumber(query)
+        let terms = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter {
+            $0.first?.isNumber == true || ($0.count > 2 && !["стр","упр","параграф","решить","задание","прочитать","выполнить"].contains($0))
+        })
+        var best = [(Int,String)]()
+        for m in materials where linked || (!key.isEmpty && subjectKey(m.subject) == key) {
+            for section in m.text.components(separatedBy:"\n\n") where !section.isEmpty {
+                let normalized = section.lowercased()
+                let exactPage = page.map { normalized.hasPrefix("[страница \($0)]") } ?? false
+                var score = exactPage ? 100 : 0
+                var focus: String.Index?
+                let words = normalized.split { !$0.isLetter && !$0.isNumber }
+                for w in words where terms.contains(String(w)) {
+                    if w.first?.isNumber == true {
+                        if focus == nil { focus = w.startIndex }
+                        score += 12
+                    } else { score += 1 }
+                }
+                guard linked || score > 0 else { continue }
+                if best.count >= 4, score <= best.last!.0 { continue }
+                let offset = focus.map { normalized.distance(from:normalized.startIndex,to:$0) } ?? 0
+                let excerpt = section.dropFirst(max(0,offset-340)).prefix(linked ? 3200 : 2100)
+                best.append((score,"Источник: \(m.title)\n\(excerpt)"))
+                best.sort { $0.0 > $1.0 }
+                if best.count > 4 { best.removeLast() }
             }
-        }.filter { linked || $0.1 > 0 }.sorted { $0.1 > $1.1 }
-        return String(candidates.prefix(3).map(\.0).joined(separator: "\n\n").prefix(linked ? 6000 : 2800))
+        }
+        return String(best.map(\.1).joined(separator:"\n\n").prefix(linked ? 6100 : 3900))
+    }
+
+    static func scan(_ url: URL, page: Int) async throws -> String {
+        try await Task.detached(priority:.userInitiated) {
+            guard page > 0, let pdf = PDFDocument(url:url), page <= pdf.pageCount, let p = pdf.page(at:page-1) else {
+                throw SynapseError.message("В PDF нет этой страницы. Проверьте номер с учётом обложки.")
+            }
+            if let text = p.string, !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return text }
+            guard let cg = p.thumbnail(of:CGSize(width:1550,height:2100),for:.mediaBox).cgImage else {
+                throw SynapseError.message("Не удалось открыть страницу.")
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["ru-RU","en-US"]
+            request.recognitionLevel = .accurate
+            try VNImageRequestHandler(cgImage:cg,options:[:]).perform([request])
+            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            guard !lines.isEmpty else { throw SynapseError.message("Не удалось прочитать страницу. Добавьте чёткое фото.") }
+            return lines.joined(separator:"\n")
+        }.value
     }
 }

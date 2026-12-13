@@ -78,4 +78,29 @@ final class AIServiceTests: XCTestCase {
         let response = try JSONDecoder().decode(SolutionPayload.self, from: Data(#"{"needsClarification":true,"question":"Нужна страница 71"}"#.utf8))
         XCTAssertEqual(response.question,"Нужна страница 71")
     }
+
+    func testDiaryGrades() {
+        let rows:[[String:Any]] = [["id":1,"mark":["mark":4]],["id":2,"mark":"5"],["id":3,"mark":"Н"]]
+        let lesson:[String:Any] = ["subjectName":"Химия","assignments":rows]
+        let day:[String:Any] = ["date":"2026-12-03","lessons":[lesson]]
+        let points = SGONormalizer.grades(["weekDays":[day]])
+        XCTAssertEqual(points.count,2)
+        XCTAssertEqual(GradeMath.mean(points),"4,50")
+        XCTAssertEqual(GradeMath.mean([]),"—")
+    }
+    func testOfficialResults() {
+        let result = GradeMath.parse([["№","Предмет","Средний балл","1 четверть","Год"],["1","Химия","4","5",""]])
+        XCTAssertEqual(result.count,1)
+        XCTAssertEqual(result.first?.value,"5")
+    }
+    func testFindShortReference() {
+        let m = Material(title:"Книга",subject:"Рус. яз.",kind:.textbook,text:"[Страница 7]\nпостороннее\n\n[Страница 17]\n№ 22 нужный текст")
+        XCTAssertTrue(MaterialReader.relevantText(subject:"Русский язык",query:"упр. 22",materials:[m]).contains("нужный"))
+        XCTAssertEqual(MaterialReader.pageNumber("Стр. 17 упр 22"),17)
+    }
+    func testAIBlocks() throws {
+        let answer = try AIService.structured(SolutionPayload.self,"Ответ:\n```json\n{\"solution\":\"42\"}\n```")
+        XCTAssertEqual(answer.solution,"42")
+        XCTAssertEqual(AIService.content([["text":"42"]]),"42")
+    }
 }

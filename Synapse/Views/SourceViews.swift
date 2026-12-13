@@ -18,6 +18,12 @@ struct SourcesView: View {
     var body: some View {
         Screen(.inbox) {
             GlowTitle(text: "Входящие", size: 33)
+            NavigationLink { Bookshelf() } label: {
+                Label("Учебники", systemImage:"books.vertical.fill").font(.headline)
+                Spacer()
+                Text(String(store.data.materials.filter { $0.kind == .textbook }.count)).monospacedDigit()
+                Image(systemName:"chevron.right").font(.caption)
+            }.padding().background(.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
             TextField("Поиск по тексту и файлам", text: $query).textFieldStyle(.roundedBorder)
             Picker("Показать", selection: $mode) {
                 Text("Все").tag(0); Text("Новые").tag(1); Text("Проверить").tag(2); Text("Архив").tag(3)
@@ -98,7 +104,7 @@ struct MaterialDetail: View {
             .sheet(isPresented: $showReview) { if let parsed { NavigationStack { ScheduleReview(payload: parsed) } } }
             .confirmationDialog("Удалить файл и распознанный текст?", isPresented: $confirmDelete) { Button("Удалить", role: .destructive) { store.deleteMaterial(id); dismiss() } }
     }
-    func save() { if let i = store.data.materials.firstIndex(where: { $0.id == id }) { store.data.materials[i].text = editText; store.data.materials[i].subject = subject; store.save() } }
+    func save() { if let i = store.data.materials.firstIndex(where: { $0.id == id }) { store.data.materials[i].text = editText; store.data.materials[i].subject = subject; store.save(); store.reconsiderBook(store.data.materials[i]) } }
 }
 struct CaptureView: View {
     @EnvironmentObject var store: AppStore
@@ -158,5 +164,58 @@ struct CameraPicker: UIViewControllerRepresentable {
         init(_ c: @escaping (UIImage?) -> Void) { completion = c }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { completion(nil) }
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) { completion(info[.originalImage] as? UIImage) }
+    }
+}
+
+struct Bookshelf: View {
+    @EnvironmentObject var store:AppStore
+    @State private var subject = ""
+    @State private var query = ""
+    @State private var importing = false
+    var body: some View {
+        let books = store.data.materials.filter { m in
+            m.kind == .textbook && (query.isEmpty || m.title.localizedCaseInsensitiveContains(query) ||
+                m.subject.localizedCaseInsensitiveContains(query) || m.text.localizedCaseInsensitiveContains(query))
+        }
+        let groups = Dictionary(grouping:books) { $0.subject.isEmpty ? "Без предмета" : $0.subject }
+        List {
+            Section {
+                HStack {
+                    TextField("Предмет",text:$subject)
+                    Menu {
+                        ForEach(Set(store.effectiveLessons.map(\.subject)).sorted(),id:\.self) { s in Button(s) { subject = s } }
+                    } label: { Image(systemName:"list.bullet") }
+                }
+                Button("Добавить PDF, текст или фото",systemImage:"plus.circle.fill") { importing = true }
+                    .disabled(subject.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || store.busy)
+                NavigationLink("Поиск по открытому каталогу") { BookSearchView() }
+            } footer: {
+                Text("Выберите предмет из расписания или впишите вручную. Для сканов укажите в задании номер страницы PDF.")
+            }
+            if store.busy { ProgressView() }
+            ForEach(groups.keys.sorted(),id:\.self) { key in
+                Section(key) {
+                    ForEach(groups[key] ?? []) { m in
+                        NavigationLink { MaterialDetail(id:m.id) } label: {
+                            HStack {
+                                Image(systemName:"book.closed.fill").font(.title2).foregroundStyle(store.data.preferences.accent)
+                                VStack(alignment:.leading) {
+                                    Text(m.title).font(.headline).lineLimit(2)
+                                    Text(m.text.isEmpty ? "Без текста · распознавание по странице" : "Доступен поиск по тексту").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical,4)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Учебники").searchable(text:$query,prompt:"Предмет, название, упражнение")
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.pdf,.plainText,.image],allowsMultipleSelection:true) { result in
+            let key = subject.trimmingCharacters(in:.whitespacesAndNewlines)
+            Task {
+                do { for url in try result.get() { await store.importMaterial(url:url,subject:key,kind:.textbook) } }
+                catch { store.notice = error.localizedDescription }
+            }
+        }
     }
 }

@@ -6,7 +6,7 @@ struct SectionStack: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @ObservedObject private var gate = DeviceGate.shared
-    @AppStorage("synapse.autoStudent") private var autoStudent = false
+    @AppStorage("synapse.autoStudent") private var autoStudent = true
     @State private var reconnect = false
     @State private var colors = false
     let tab: Int
@@ -17,7 +17,7 @@ struct SectionStack: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header(p)
-                if store.data.school.requiresSignIn == true && (tab == 0 || tab == 4) {
+                if store.data.school.requiresSignIn == true {
                     Button("Подтвердить вход в СГО", systemImage: "person.badge.key") { reconnect = true }
                         .font(.subheadline).padding(.vertical, 7)
                         .task(id: phase == .active && !gate.locked && !store.busy && autoStudent) {
@@ -65,6 +65,11 @@ struct SectionStack: View {
                 .font(.system(.title3, design: .default, weight: .bold))
                 .lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
+            if p.diary {
+                NavigationLink { GradeBoard() } label: {
+                    Image(systemName: "chart.bar.fill").frame(width: 44,height: 44)
+                }.accessibilityLabel("Оценки")
+            }
             if p.diary || store.data.focus != nil {
                 Button { store.showFocus = true } label: {
                     Image(systemName: "timer").frame(width: 44, height: 44).contentShape(Rectangle())

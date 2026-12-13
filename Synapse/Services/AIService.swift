@@ -112,7 +112,7 @@ actor AIService {
                 guard let obj = try? JSONSerialization.jsonObject(with: bytes) as? [String:Any],
                       let first = (obj["choices"] as? [[String:Any]])?.first,
                       let message = first["message"] as? [String:Any],
-                      let text = message["content"] as? String, !text.isEmpty else {
+                      let text = Self.content(message["content"]), !text.isEmpty else {
                     throw SynapseError.message("Нет текста в ответе модели. Проверьте поддержку Chat Completions.")
                 }
                 result = (text,obj)
@@ -132,6 +132,16 @@ actor AIService {
             cached = (key, requestID, base, text, model, Date())
         }
         return AIReply(text: text, usage: UsageRecord(model: model, input: input, output: output))
+    }
+    static func content(_ raw: Any?) -> String? {
+        if let string = raw as? String { return string }
+        return (raw as? [[String:Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
+    }
+    static func structured<T: Decodable>(_ type: T.Type, _ reply: String) throws -> T {
+        let start = reply.firstIndex(of: "{") ?? reply.startIndex
+        let end = reply.lastIndex(of: "}").map { reply.index(after:$0) } ?? reply.endIndex
+        let body = start < end ? String(reply[start..<end]) : reply
+        return try JSONDecoder().decode(type, from: Data(body.utf8))
     }
     static func estimate(_ messages: [[String: String]]) -> Int {
         6 + messages.reduce(0) { $0 + 5 + (($1["content"]?.utf8.count ?? 0) + 2) / 3 }

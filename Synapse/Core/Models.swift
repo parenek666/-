@@ -183,7 +183,25 @@ struct SchoolIdentity: Codable, Identifiable, Equatable {
     var id: Int
     var name: String
 }
+struct GradePoint: Codable, Identifiable {
+    var id: String
+    var subject: String
+    var date: String
+    var value: Int
+}
+struct TermResult: Codable, Identifiable {
+    var subject: String
+    var period: String
+    var value: String
+    var id: String { period + "|" + subject.lowercased() }
+}
 struct SGOConnection: Codable {
+    var marks: [GradePoint]?
+    var results: [TermResult]?
+    var gradeSync: Date?
+    var gradeOwner: Int?
+    var gradeYear: Int?
+
     var studentID: Int?
     var yearID: Int?
     var studentName = ""

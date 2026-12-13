@@ -115,7 +115,7 @@ private struct UnlockPanel: View {
 
 struct PrivacySettings: View {
     @ObservedObject var gate = DeviceGate.shared
-    @AppStorage("synapse.autoStudent") var autoStudent = false
+    @AppStorage("synapse.autoStudent") var autoStudent = true
     var body: some View {
         Section("Быстрый вход") {
             Toggle("Восстанавливать вход ученика", isOn: $autoStudent)
