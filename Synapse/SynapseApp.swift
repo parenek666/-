@@ -47,9 +47,14 @@ struct SynapseApp: App {
             guard let task = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
             let work = Task { @MainActor in
                 let store = AppStore.shared
-                if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }
-                SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
-                task.setTaskCompleted(success: !Task.isCancelled && store.notice == nil && store.data.school.requiresSignIn != true)
+                let connected = Vault.read("sgo-at") != nil
+                let previous = store.data.school.lastSync
+                if connected { await store.syncSchool(automatic: true) }
+                if connected && store.data.school.requiresSignIn != true {
+                    SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
+                }
+                let fresh = Date().timeIntervalSince(store.data.school.lastSync ?? .distantPast) < 90
+                task.setTaskCompleted(success: !Task.isCancelled && store.data.school.requiresSignIn != true && (!connected || fresh || previous != store.data.school.lastSync))
             }
             task.expirationHandler = { work.cancel() }
         }
@@ -57,6 +62,7 @@ struct SynapseApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store)
+                .background(WindowProbe().allowsHitTesting(false))
                 .sheet(isPresented: $addFromWidget) {
                     NavigationStack {
                         HomeworkEditor(initialSubject: widgetSubject, quickEntry: true)
@@ -109,8 +115,13 @@ struct SynapseApp: App {
                 }
                 .onChange(of: phase) { _, value in
                     if value == .active {
+                        DeviceGate.shared.activate()
                         Task { if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }; store.startAutomation() }
-                    } else if value == .background { store.save(); SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes) }
+                    } else if value == .background { DeviceGate.shared.background(); store.save()
+                        if Vault.read("sgo-at") != nil && store.data.school.requiresSignIn != true {
+                            SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
+                        }
+                    }
                 }
         }
     }

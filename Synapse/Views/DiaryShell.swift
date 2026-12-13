@@ -4,6 +4,9 @@ import SwiftUI
 struct SectionStack: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject private var gate = DeviceGate.shared
+    @AppStorage("synapse.autoStudent") private var autoStudent = false
     @State private var reconnect = false
     @State private var colors = false
     let tab: Int
@@ -17,7 +20,15 @@ struct SectionStack: View {
                 if store.data.school.requiresSignIn == true && (tab == 0 || tab == 4) {
                     Button("Подтвердить вход в СГО", systemImage: "person.badge.key") { reconnect = true }
                         .font(.subheadline).padding(.vertical, 7)
-                        .fullScreenCover(isPresented: $reconnect) { SchoolLogin() }
+                        .task(id: phase == .active && !gate.locked && !store.busy && autoStudent) {
+                            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                            if SchoolEntry.shouldResume(expired: store.data.school.requiresSignIn == true,
+                                optedIn: autoStudent, attempted: store.attemptedSchoolResume,
+                                active: phase == .active, blocked: gate.locked || store.schoolLoginActive || store.busy || reconnect || colors || store.showFocus || store.showChat || store.showCapture || store.showPlan || store.showCommands) {
+                                store.attemptedSchoolResume = true
+                                reconnect = true
+                            }
+                        }
                 }
                 Group {
                     switch tab {
@@ -33,6 +44,7 @@ struct SectionStack: View {
             }
             .background(p.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .fullScreenCover(isPresented: $reconnect) { SchoolLogin(student: autoStudent) }
         }
     }
 

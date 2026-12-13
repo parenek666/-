@@ -1,7 +1,16 @@
 import SwiftUI
 import WebKit
 
+enum SchoolEntry {
+    static let student = URL(string: "https://sgo.cit73.ru/webapi/sso/esia/login?esia_permissions=1&esia_role=1")!
+    static func shouldResume(expired: Bool, optedIn: Bool, attempted: Bool, active: Bool, blocked: Bool) -> Bool {
+        expired && optedIn && !attempted && active && !blocked
+    }
+}
+
 struct SchoolLogin: View {
+    var student = false
+    @State private var usePortal = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var status = "После входа откройте «Дневник»"
@@ -23,7 +32,7 @@ struct SchoolLogin: View {
                         }
                     }
                 }.padding(.horizontal).padding(.vertical, 9).background(.bar)
-                SchoolBrowser(connected: validate, error: { message in
+                SchoolBrowser(student: student && !usePortal, connected: validate, error: { message in
                     guard request == nil else { return }
                     status = message
                     failed = true
@@ -31,7 +40,20 @@ struct SchoolLogin: View {
             }
             .navigationTitle("Сетевой город")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Закрыть") { request?.cancel(); dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { request?.cancel(); dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    if student && !usePortal {
+                        Button("Все роли") {
+                            usePortal = true; failed = false
+                            status = "После входа откройте «Дневник»"
+                            revision += 1
+                        }.disabled(request != nil)
+                    }
+                }
+            }
         }
         .interactiveDismissDisabled()
         .onAppear { store.schoolLoginActive = true }
@@ -57,6 +79,7 @@ struct SchoolLogin: View {
 }
 
 struct SchoolBrowser: UIViewRepresentable {
+    var student: Bool
     var connected: (String) -> Void
     var error: (String) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -73,7 +96,7 @@ struct SchoolBrowser: UIViewRepresentable {
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
-        web.load(URLRequest(url: SGOService.base, cachePolicy: .reloadIgnoringLocalCacheData))
+        web.load(URLRequest(url: student ? SchoolEntry.student : SGOService.base, cachePolicy: .reloadIgnoringLocalCacheData))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.parent = self }

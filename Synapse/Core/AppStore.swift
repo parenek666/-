@@ -265,6 +265,7 @@ final class AppStore: ObservableObject {
         return "Сейчас \(f.string(from: Date())). Ближайшие уроки \(agenda). ДЗ \(work)"
     }
     var schoolLoginActive = false
+    var attemptedSchoolResume = false
     private var schoolRevision = UUID()
     private var retrySchoolAfter: Date?
     func retrySchoolIfNeeded() async {
@@ -306,6 +307,7 @@ final class AppStore: ObservableObject {
             guard revision == schoolRevision else { throw CancellationError() }
             retrySchoolAfter = nil
             if let candidate { try Vault.save(candidate, key: "sgo-at") }
+            attemptedSchoolResume = false
             data.school.requiresSignIn = false
             students = imported.students
             data.school.studentID = imported.studentID; data.school.yearID = imported.yearID
@@ -327,11 +329,15 @@ final class AppStore: ObservableObject {
                 } else { data.homework.append(h) }
             }
             data.school.lastSync = Date(); data.school.message = "Подключён · \(imported.lessons.count) уроков, \(imported.homework.count) заданий"
-            save(); startAutomation()
+            save()
+            if candidate != nil { SystemServices.scheduleRefresh(minutes: data.preferences.refreshMinutes) }
+            startAutomation()
         }
     }
     func disconnectSchool() async {
         schoolRevision = UUID(); retrySchoolAfter = nil
+        attemptedSchoolResume = false
+        UserDefaults.standard.set(false, forKey: "synapse.autoStudent")
         Vault.delete("sgo-at"); data.school = SGOConnection(); students = []
         let store = WKWebsiteDataStore.default()
         let cookies = await store.httpCookieStore.allCookies()

@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.1</string>
+	<string>0.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -32,6 +32,8 @@
 		<string>Jost_400Regular.ttf</string>
 		<string>Jost_700Bold.ttf</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Разблокировка SYNAPSE на этом iPhone.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Фото заданий и страниц учебника для добавления в SYNAPSE.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

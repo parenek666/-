@@ -55,6 +55,15 @@ final class SchoolClockTests: XCTestCase {
         sample.updateLegacyDurations()
         XCTAssertEqual(sample.homework.first?.estimateMinutes, 0)
     }
+    func testSchoolResumeIsForegroundOnlyAndNeverLoops() {
+        for mask in 0..<32 {
+            let resume = SchoolEntry.shouldResume(expired: mask & 1 != 0, optedIn: mask & 2 != 0,
+                attempted: mask & 4 != 0, active: mask & 8 != 0, blocked: mask & 16 != 0)
+            XCTAssertEqual(resume, mask == 11)
+        }
+        XCTAssertEqual(SchoolEntry.student.host, "sgo.cit73.ru")
+        XCTAssertEqual(SchoolEntry.student.scheme, "https")
+    }
     func testExactBoundaryDoesNotConflict() {
         var h = Homework(subject: "А", text: "1", due: zero); h.estimateMinutes = 10
         let block = PersonalBlock(title: "Зал", start: zero.addingTimeInterval(600), end: zero.addingTimeInterval(1200))

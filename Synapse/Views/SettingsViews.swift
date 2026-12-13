@@ -221,6 +221,7 @@ struct SGOSettingsView: View {
                 Text(store.data.school.message).font(.caption)
                 if let date = store.data.school.lastSync { Text("Последняя синхронизация: " + date.formatted()).font(.caption) }
             }
+            PrivacySettings()
             if store.students.count > 1 { Section("Ученик") { ForEach(store.students) { student in Button { store.data.school.studentID = student.id; store.save(); Task { await store.syncSchool() } } label: { HStack { Text(student.name); Spacer(); if store.data.school.studentID == student.id { Image(systemName: "checkmark") } } } } } }
             Section("Время") { TextField("Часовой пояс IANA", text: $store.data.preferences.timeZoneID).textInputAutocapitalization(.never); Button("Ульяновск · Europe/Ulyanovsk") { store.updatePreferences { $0.timeZoneID = "Europe/Ulyanovsk" } }; Text("Время СГО интерпретируется в выбранном часовом поясе. Проверь его перед первой синхронизацией.").font(.caption) }
             Section { Text("Это неофициальный клиент. Если Госуслуги запретят встроенный браузер или портал изменит API, потребуется обновление интеграции. Сохранённые уроки и ДЗ доступны без сети.").font(.caption); Button("Отключить СГО и удалить сессию", role: .destructive) { Task { await store.disconnectSchool() } } }
