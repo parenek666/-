@@ -28,7 +28,7 @@ app_info = {
  'CFBundleDevelopmentRegion': 'ru', 'CFBundleDisplayName':'SYNAPSE',
  'CFBundleExecutable':'$(EXECUTABLE_NAME)', 'CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)',
  'CFBundleInfoDictionaryVersion':'6.0', 'CFBundleName':'$(PRODUCT_NAME)', 'CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'0.4.0', 'CFBundleVersion':'5', 'LSRequiresIPhoneOS':True,
+ 'CFBundleShortVersionString':'0.5.0', 'CFBundleVersion':'6', 'LSRequiresIPhoneOS':True,
  'UILaunchScreen':{}, 'CADisableMinimumFrameDurationOnPhone':True, 'UIAppFonts':['Manrope.ttf','Jost_400Regular.ttf','Jost_700Bold.ttf'],
  'NSFaceIDUsageDescription':'Разблокировка SYNAPSE на этом iPhone.',
  'NSCameraUsageDescription':'Фото заданий и страниц учебника для добавления в SYNAPSE.',

@@ -45,4 +45,37 @@ final class AIServiceTests: XCTestCase {
         do { _ = try await service().complete(messages: [], preferences: p, usedToday: 0); XCTFail("Must reject invalid response") }
         catch { XCTAssertFalse(error.localizedDescription.contains("private-school-data")); XCTAssertTrue(error.localizedDescription.contains("401")) }
     }
+
+    func testInterruptedRequestAndOverloadedServerUseBackup() async throws {
+        for code in [0,503,429] {
+            var p = Preferences()
+            p.apiBase = "https://provider.example/v1/chat/completions/"
+            p.model = "first"; p.fallbackModel = "backup"
+            var count = 0
+            MockURLProtocol.handler = { req in
+                count += 1
+                XCTAssertEqual(req.url?.absoluteString, "https://provider.example/v1/chat/completions")
+                if count == 1 && code == 0 { throw URLError(.networkConnectionLost) }
+                let d = try JSONSerialization.data(withJSONObject: ["choices":[["message":["content":"ok"]]]])
+                return (HTTPURLResponse(url:req.url!,statusCode: count == 1 ? code : 200,httpVersion:nil,headerFields:nil)!, d)
+            }
+            let r = try await service().complete(messages:[],preferences:p,usedToday:0)
+            XCTAssertEqual(count,2)
+            XCTAssertEqual(r.usage.model,"backup")
+        }
+    }
+    func testOfflineAndAuthDoNotSwitch() {
+        XCTAssertTrue(AIService.transient(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(AIService.canSwitch(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(AIService.canSwitch(ProviderPause(code:401)))
+        XCTAssertFalse(AIService.canSwitch(ProviderPause(code:403)))
+        XCTAssertFalse(AIService.canSwitch(URLError(.cancelled)))
+    }
+    func testTextbookReferencesAndStandaloneTask() throws {
+        for s in ["§ 22", "стр. 71 упр. 6", "№ 304", "см. фото"] { XCTAssertNotNil(Homework.missingSource(s)) }
+        XCTAssertNil(Homework.missingSource("пар.22 выписать в тетрадь хронологию колонизации стран Африки"))
+        XCTAssertNil(Homework.missingSource("Решить 2x + 5 = 7"))
+        let response = try JSONDecoder().decode(SolutionPayload.self, from: Data(#"{"needsClarification":true,"question":"Нужна страница 71"}"#.utf8))
+        XCTAssertEqual(response.question,"Нужна страница 71")
+    }
 }

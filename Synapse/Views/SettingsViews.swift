@@ -143,19 +143,22 @@ struct AISettingsView: View {
                     store.queuePause = "Проверьте подключение после смены провайдера."
                     store.data.preferences.apiBase = "https://tokenplan.su/v1"
                     store.data.preferences.model = "claude-sonnet-5-5"
+                    store.data.preferences.fallbackModel = nil
                 }
                 TextField("HTTPS API base URL", text: $store.data.preferences.apiBase).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 if showKey { TextField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 else { SecureField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 Toggle("Показать ключ", isOn: $showKey)
                 TextField("Точный ID модели", text: $store.data.preferences.model).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Резервная модель", text: Binding(get: { store.data.preferences.backupID }, set: { store.data.preferences.fallbackModel = $0 })).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("Вторая модель у того же провайдера подхватит запрос при сбое. Оставьте поле пустым, чтобы отключить резерв.").font(.caption).foregroundStyle(.secondary)
                 Text("Ключ отправляется только на указанный тобой API-адрес. Используй адрес своего провайдера и поддерживаемую модель Chat Completions.").font(.caption)
                 Button("Сохранить ключ") { saveKey() }
                 Button(testing ? "Проверяем…" : "Проверить подключение") {
                     guard saveKey() else { return }; testing = true
                     Task { defer { testing = false }; do {
                         let r = try await AIService.shared.complete(messages: [["role":"user", "content":"Ответь одним словом: подключено"]], preferences: store.data.preferences, usedToday: store.tokensToday)
-                        store.data.usage.append(r.usage); store.save(); if store.automationEnabled { store.retryQueue() } else { store.queuePause = nil }; store.notice = "Подключение работает: " + r.text
+                        store.data.usage.append(r.usage); store.save(); if store.automationEnabled { store.retryQueue() } else { store.queuePause = nil }; store.notice = "Отвечает " + r.usage.model + " · " + r.text
                     } catch { store.notice = error.localizedDescription } }
                 }.disabled(testing || store.aiBusy)
                 Button("Удалить ключ", role: .destructive) { confirmKey = true }

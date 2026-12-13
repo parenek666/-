@@ -48,6 +48,12 @@ struct Preferences: Codable {
     var onboarded = false
     var apiBase = "https://api.openai.com/v1"
     var model = ""
+    var fallbackModel: String?
+    var backupID: String {
+        if let configured = fallbackModel { return configured.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard URL(string: apiBase.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() == "tokenplan.su" else { return "" }
+        return model.lowercased().hasPrefix("gpt") ? "claude-sonnet-5-5" : "gpt-6-astra"
+    }
     var dailyTokenLimit = 20000
     var autoSolve = false
     var refreshMinutes = 30
@@ -115,6 +121,9 @@ struct Homework: Codable, Identifiable, Equatable {
     var updatedAt = Date()
     var spentSeconds: Int?
     var difficulty: Int?
+    var solvedBy: String?
+    var retryDate: Date?
+    var retryAttempts: Int?
     var manualMinutes: Bool?
     var extraWorkMinutes: Int?
     var estimateNote: String?

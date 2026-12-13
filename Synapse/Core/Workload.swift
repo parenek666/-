@@ -37,6 +37,7 @@ extension Homework {
     }
 
     mutating func invalidateSolution() {
+        solvedBy = nil; retryDate = nil; retryAttempts = nil
         state = .pending
         solution = ""; explanation = ""; error = ""
         extraWorkMinutes = nil; estimateNote = nil
@@ -54,5 +55,20 @@ extension AppData {
             homework[i].manualMinutes = manual
             homework[i].estimate(using: history)
         }
+    }
+}
+
+extension Homework {
+    static func missingSource(_ text: String) -> String? {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return "Нет условия. Введите текст задания или добавьте фото." }
+        if s.range(of: #"^(?:см\.?\s*|задание\s+(?:на|во?)\s+)?(?:фото|вложени[еи]|файл[е]?|скриншот[е]?)[.!]?$"#, options: [.regularExpression,.caseInsensitive]) != nil {
+            return "Вложение с условием недоступно. Добавьте файл или вставьте текст задания."
+        }
+        let ref = #"^(?:№|§|параграф|пар\.?|упр(?:ажнение)?\.?|зад(?:ание|ача)?\.?|номер|стр(?:аница)?\.?|с\.|прочитать|решить|выполнить|повторить|выучить|письменно|устно|и|\d|[\s,;.\-–—()])+[.]?$"#
+        if s.contains(where: { $0.isNumber }), s.contains(where: { $0.isLetter || $0 == "№" || $0 == "§" }), s.range(of: ref, options: [.regularExpression,.caseInsensitive]) != nil {
+            return "Есть только ссылка на учебник («\(s)»). Добавьте фото нужной страницы или полный текст задания."
+        }
+        return nil
     }
 }

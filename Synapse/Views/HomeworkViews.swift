@@ -29,6 +29,7 @@ struct HomeworkView: View {
             }
             if !store.automationEnabled {
                 AutomationControl()
+                if store.networkOffline && store.automationEnabled { Label("Нет интернета. Продолжу после подключения.", systemImage: "wifi.slash").font(.caption) }
             } else if let reason = store.queuePause {
                 Text(reason).font(.footnote)
                 NavigationLink("Настроить подключение", destination: AISettingsView())
@@ -63,6 +64,7 @@ struct HomeworkView: View {
                                 Text(h.durationText).font(.caption.monospacedDigit())
                             }
                             Text(h.text).font(.body).lineLimit(3)
+                            if !h.error.isEmpty { Text(h.error).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
                             HStack {
                                 Text(h.optional ? "Необязательно" : h.additional ? "Дополнительно" : label(h.state))
                                 Spacer()
@@ -99,7 +101,13 @@ struct HomeworkDetail: View {
                     if let note = h.estimateNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 }
                 SectionBlock { Text(h.text).font(.synapse(17)); Text("До " + h.due.formatted(date: .abbreviated, time: .shortened)).font(.synapse(12)).foregroundStyle(.secondary); Text("Источник: " + h.origin).font(.synapse(11)).foregroundStyle(.secondary) }
-                if !h.error.isEmpty { SectionBlock { Label(h.state == .clarification ? "Нужно уточнение" : "Сообщение", systemImage: "info.circle"); Text(h.error).font(.synapse(14)).textSelection(.enabled) } }
+                if !h.error.isEmpty { SectionBlock { Label(h.state == .clarification ? "Нужно уточнение" : "Сообщение", systemImage: "info.circle"); Text(h.error).font(.synapse(14)).textSelection(.enabled)
+                    if let retry = h.retryDate, store.automationEnabled {
+                        Text("Повтор после " + retry.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                    }
+                    if h.state == .clarification { Button("Добавить условие или материал") { edit = true } }
+                } }
+                if let model = h.solvedBy, h.state == .ready { Text("Решение · " + model).font(.caption).foregroundStyle(.secondary) }
                 HStack {
                     Button(store.data.focus == nil ? "Фокус · 5 мин" : "К таймеру", systemImage: "play.fill") { store.startFocus(h, minutes: 5) }
                     if store.data.focus == nil { Spacer(); Button("10 мин") { store.startFocus(h, minutes: 10) } }
@@ -127,7 +135,9 @@ struct HomeworkDetail: View {
                 ForEach(store.data.materials.filter { h.sourceIDs.contains($0.id) }) { m in NavigationLink(m.title) { MaterialDetail(id: m.id) } }
                 if let remoteID = h.remoteID, let studentID = store.data.school.studentID {
                     Button("Найти вложения СГО", systemImage: "paperclip") { Task { do { attachments = try await SGOService.shared.attachments(assignment: remoteID, studentID: studentID); if attachments.isEmpty { store.notice = "У этого задания нет вложений" } } catch { store.notice = error.localizedDescription } } }
-                    ForEach(attachments) { a in Button(a.name, systemImage: "arrow.down.doc") { Task { do { let url = try await SGOService.shared.download(a); let old = Set(store.data.materials.map(\.id)); await store.importMaterial(url: url, subject: h.subject, kind: .document); if let imported = store.data.materials.first(where: { !old.contains($0.id) }), let i = store.data.homework.firstIndex(where: { $0.id == id }) { store.data.homework[i].sourceIDs.append(imported.id); store.save() }; try? FileManager.default.removeItem(at: url) } catch { store.notice = error.localizedDescription } } } }
+                    ForEach(attachments) { a in Button(a.name, systemImage: "arrow.down.doc") { Task { do { let url = try await SGOService.shared.download(a); let old = Set(store.data.materials.map(\.id)); await store.importMaterial(url: url, subject: h.subject, kind: .document); if let imported = store.data.materials.first(where: { !old.contains($0.id) }), let i = store.data.homework.firstIndex(where: { $0.id == id }) { store.data.homework[i].sourceIDs.append(imported.id)
+                    if store.data.homework[i].state != .done && store.data.homework[i].state != .ready && store.data.homework[i].solution.isEmpty { store.data.homework[i].invalidateSolution() }
+                    store.save(); store.startAutomation() }; try? FileManager.default.removeItem(at: url) } catch { store.notice = error.localizedDescription } } } }
                 }
                 if h.state == .solving { ProgressView("Идёт разбор…").motionRow(.detail, 0); Button("Отменить запрос") { store.cancelSolution() } }
                 else if h.state != .done && !independent { PrimaryButton(title: h.solution.isEmpty ? "Разобрать задание" : "Решить заново", symbol: "text.book.closed") { store.requestSolution(id) }.disabled(store.aiBusy) }
