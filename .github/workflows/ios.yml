@@ -26,8 +26,8 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/Synapse.app
           EXT=$APP/PlugIns/SynapseWidgets.appex
-          lipo -verify_arch arm64 "$APP/Synapse"
-          lipo -verify_arch arm64 "$EXT/SynapseWidgets"
+          lipo "$APP/Synapse" -verify_arch arm64
+          lipo "$EXT/SynapseWidgets" -verify_arch arm64
           plutil -lint "$APP/Info.plist" "$EXT/Info.plist"
           mkdir -p build/unsigned/Payload
           ditto "$APP" build/unsigned/Payload/Synapse.app
