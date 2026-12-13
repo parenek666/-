@@ -8,8 +8,9 @@ extension Color {
 }
 extension Preferences {
     var sceneHue: Double { let hues: [Double] = [0, -102, 105, 37, -53, 78, 18, -23, -88, -164, 106, 10, 0, 0, 20, -73, -23, 0, 82, -48, 80]; return hues[activeScene] }
+    var chrome: Color { Color(hex: ["FFFFFF","191B20","0C132B","072725","FFFBF2"][inkIndex]) }
     var paper: Color {
-        if diary { return Color(hex: "F5F7FB") }
+        if diary { return Color(hex: ["F5F7FB","0C0D11","04091D","041918","F7EEDC"][inkIndex]) }
         switch theme {
         case .prism: return Color(hex: ["100B1B", "061A19", "1D0D09", "1C1021", "061328", "1D0811", "150D23", "121316", "031820", "0A1B11", "1E0806", "0E0824","15171A","101018","150924","001721","0B0B12","141217","160812","080E29","070204"][activeScene])
         case .porcelain: return Color(hex: "F6F2E9")
@@ -20,7 +21,7 @@ extension Preferences {
         }
     }
     var accent: Color {
-        if diary { return Color(hex: "1257BD") }
+        if diary { return Color(hex: ["1257BD","F4CC85","91CEFF","79EDD0","94431F"][inkIndex]) }
         let rgb = UInt64(primaryHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted), radix: 16) ?? 0
         let luminance = (0.2126 * Double((rgb >> 16) & 255) + 0.7152 * Double((rgb >> 8) & 255) + 0.0722 * Double(rgb & 255)) / 255
         return Color(hex: primaryHex).mixForContrast(luminance, onLight: theme.light)
@@ -229,6 +230,9 @@ struct Atmosphere: View {
         let p = store.data.preferences
         ZStack {
             p.paper
+            if p.diary && [2,3].contains(p.inkIndex) {
+                DiarySky(space: p.inkIndex == 2, moving: MotionEngine.allowed(p, reduced) && phase == .active)
+            }
             if p.skin == .prism && p.form != .none {
                 GeometryReader { geo in
                     MovingWall(index: p.activeWall, moving: p.motion && !reduced && !p.quiet && phase == .active)
@@ -292,6 +296,8 @@ struct InkPress: ButtonStyle {
         configuration.label
             .opacity(configuration.isPressed ? 0.82 : 1)
             .scaleEffect(x: down ? 1.006 : 1, y: down ? 0.963 : 1)
+            .rotation3DEffect(.degrees(down ? 3 : 0), axis: (x: 1, y: 0, z: 0))
+            .blur(radius: down ? 0.35 : 0)
             .offset(y: down ? 1.6 : 0)
             .animation(enabled ? spring : nil, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, down in if down { AudioManager.shared.play("tap") } }

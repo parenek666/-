@@ -139,6 +139,11 @@ struct AISettingsView: View {
     var body: some View {
         Form {
             Section("API · OpenAI-совместимый") {
+                Button("Настроить TokenPlan", systemImage: "slider.horizontal.3") {
+                    store.queuePause = "Проверьте подключение после смены провайдера."
+                    store.data.preferences.apiBase = "https://tokenplan.su/v1"
+                    store.data.preferences.model = "claude-sonnet-5-5"
+                }
                 TextField("HTTPS API base URL", text: $store.data.preferences.apiBase).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 if showKey { TextField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 else { SecureField("API-ключ", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled() }
@@ -150,7 +155,7 @@ struct AISettingsView: View {
                     guard saveKey() else { return }; testing = true
                     Task { defer { testing = false }; do {
                         let r = try await AIService.shared.complete(messages: [["role":"user", "content":"Ответь одним словом: подключено"]], preferences: store.data.preferences, usedToday: store.tokensToday)
-                        store.data.usage.append(r.usage); store.save(); store.notice = "Подключение работает: " + r.text
+                        store.data.usage.append(r.usage); store.save(); if store.automationEnabled { store.retryQueue() } else { store.queuePause = nil }; store.notice = "Подключение работает: " + r.text
                     } catch { store.notice = error.localizedDescription } }
                 }.disabled(testing || store.aiBusy)
                 Button("Удалить ключ", role: .destructive) { confirmKey = true }
@@ -159,11 +164,15 @@ struct AISettingsView: View {
                     }
             }
             Section("Контроль") {
-                Toggle("Передавать выбранные задания и школьный контекст ИИ", isOn: $store.data.preferences.sendSchoolContext)
+                Toggle("Передавать задания и материалы провайдеру ИИ", isOn: $store.data.preferences.sendSchoolContext)
+                    .onChange(of: store.data.preferences.sendSchoolContext) { _, allow in
+                        if !allow { store.data.preferences.autoSolve = false; store.cancelSolution() }
+                        store.save()
+                    }
                 Toggle("Краткие ответы", isOn: Binding(get: { store.data.preferences.shortAnswers ?? true }, set: { store.data.preferences.shortAnswers = $0 }))
                 Stepper("Дневной лимит: \(store.data.preferences.dailyTokenLimit)", value: $store.data.preferences.dailyTokenLimit, in: 1000...200000, step: 1000)
                 Text("Использовано сегодня: \(store.tokensToday). Это токены, не стоимость; цены зависят от провайдера.")
-                Toggle("Готовить новые ДЗ сразу", isOn: $store.data.preferences.autoSolve)
+                AutomationControl()
             }
             Section("По предмету и учителю") {
                 TextField("Предмет", text: $subject)
@@ -180,6 +189,25 @@ struct AISettingsView: View {
         catch { store.notice = error.localizedDescription; return false }
     }
 }
+struct AutomationControl: View {
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        Toggle(isOn: Binding(get: { store.automationEnabled }, set: { enabled in
+            if enabled { store.data.preferences.sendSchoolContext = true }
+            store.data.preferences.autoSolve = enabled
+            store.save()
+            if enabled { store.retryQueue() } else { store.startAutomation() }
+        })) {
+            Text("Решать все ДЗ автоматически")
+            Text("Задания и материалы будут отправляться выбранному провайдеру ИИ в пределах дневного лимита.").font(.caption)
+        }
+        if store.automationEnabled {
+            if let message = store.queuePause { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            Button("Продолжить и повторить ошибки") { store.retryQueue() }.disabled(store.aiBusy)
+        }
+    }
+}
+
 struct SGOSettingsView: View {
     @EnvironmentObject var store: AppStore
     @State private var browser = false
@@ -188,7 +216,7 @@ struct SGOSettingsView: View {
             Section("Сетевой город · Ульяновская область") {
                 Text("sgo.cit73.ru").font(.headline)
                 Text("Войдите на сайте через Госуслуги и откройте «Дневник». После обновления расписания окно закроется.")
-                Button("Войти через Госуслуги", systemImage: "person.badge.key") { browser = true }
+                Button(store.data.school.requiresSignIn == true ? "Подтвердить вход" : "Войти через Госуслуги", systemImage: "person.badge.key") { browser = true }
                 Button(store.busy ? "Синхронизация…" : "Обновить расписание и ДЗ", systemImage: "arrow.triangle.2.circlepath") { Task { await store.syncSchool() } }.disabled(store.busy)
                 Text(store.data.school.message).font(.caption)
                 if let date = store.data.school.lastSync { Text("Последняя синхронизация: " + date.formatted()).font(.caption) }

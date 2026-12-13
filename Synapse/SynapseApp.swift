@@ -47,9 +47,9 @@ struct SynapseApp: App {
             guard let task = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
             let work = Task { @MainActor in
                 let store = AppStore.shared
-                if Vault.read("sgo-at") != nil { await store.syncSchool() }
+                if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }
                 SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes)
-                task.setTaskCompleted(success: !Task.isCancelled && store.notice == nil)
+                task.setTaskCompleted(success: !Task.isCancelled && store.notice == nil && store.data.school.requiresSignIn != true)
             }
             task.expirationHandler = { work.cancel() }
         }
@@ -99,14 +99,14 @@ struct SynapseApp: App {
                         do { try await Task.sleep(for: .seconds(30)) } catch { break }
                         guard phase == .active, !Task.isCancelled else { break }
                         if Date().timeIntervalSince(lastPoll) >= Double(store.data.preferences.refreshMinutes) * 60 {
-                            if Vault.read("sgo-at") != nil { await store.syncSchool() }
+                            if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }
                             lastPoll = Date()
                         }
                     }
                 }
                 .onChange(of: phase) { _, value in
                     if value == .active {
-                        Task { if Vault.read("sgo-at") != nil { await store.syncSchool() }; store.startAutomation() }
+                        Task { if Vault.read("sgo-at") != nil { await store.syncSchool(automatic: true) }; store.startAutomation() }
                     } else if value == .background { store.save(); SystemServices.scheduleRefresh(minutes: store.data.preferences.refreshMinutes) }
                 }
         }

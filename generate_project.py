@@ -28,7 +28,7 @@ app_info = {
  'CFBundleDevelopmentRegion': 'ru', 'CFBundleDisplayName':'SYNAPSE',
  'CFBundleExecutable':'$(EXECUTABLE_NAME)', 'CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)',
  'CFBundleInfoDictionaryVersion':'6.0', 'CFBundleName':'$(PRODUCT_NAME)', 'CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'0.2.0', 'CFBundleVersion':'2', 'LSRequiresIPhoneOS':True,
+ 'CFBundleShortVersionString':'0.3.0', 'CFBundleVersion':'3', 'LSRequiresIPhoneOS':True,
  'UILaunchScreen':{}, 'CADisableMinimumFrameDurationOnPhone':True, 'UIAppFonts':['Manrope.ttf','Jost_400Regular.ttf','Jost_700Bold.ttf'],
  'NSCameraUsageDescription':'Фото заданий и страниц учебника для добавления в SYNAPSE.',
  'NSPhotoLibraryUsageDescription':'Добавление фотографий заданий и учебников.',

@@ -16,6 +16,7 @@ struct WidgetTask: Codable, Identifiable {
 
 struct WidgetSnapshot: Codable {
     var queue: [WidgetTask]?
+    var unestimated: Int?
     var completedToday: Int?
 
     var updated: Date
@@ -40,6 +41,7 @@ enum WidgetBridge {
         let pending = SchoolClock.sorted(data.homework.filter { $0.state != .done }, now: Date())
         var snapshot = WidgetSnapshot(updated: Date(), subject: current?.subject, room: current?.room, start: current?.start, end: current?.end, homeworkID: pending.first?.id, homeworkTitle: pending.first.map { $0.subject + ": " + $0.text }, pending: pending.count, ready: pending.filter { $0.state == .ready }.count)
         snapshot.focus = data.focus
+        snapshot.unestimated = pending.filter { $0.estimateMinutes == 0 }.count
         snapshot.minutes = pending.reduce(0) { $0 + $1.estimateMinutes }
         snapshot.zone = data.preferences.timeZoneID
         let calendar = SchoolClock.calendar(data.preferences.timeZoneID)

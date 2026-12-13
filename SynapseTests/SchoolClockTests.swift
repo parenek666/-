@@ -18,7 +18,7 @@ final class SchoolClockTests: XCTestCase {
         XCTAssertEqual(Set(result.map(\.id)), Set(["photo1", "sgo2"]))
     }
     func testPlanAvoidsMultipleOverlappingPersonalBlocks() {
-        let work = Homework(subject: "Алгебра", text: "№1", due: zero)
+        let work = Homework(subject: "Алгебра", text: "№1", due: zero, estimateMinutes: 20)
         let a = PersonalBlock(title: "Зал", start: zero.addingTimeInterval(600), end: zero.addingTimeInterval(1800))
         let b = PersonalBlock(title: "Монтаж", start: zero.addingTimeInterval(1800), end: zero.addingTimeInterval(3000))
         let result = SchoolClock.plan(work: [work], blocks: [a, b], start: zero)
@@ -33,6 +33,27 @@ final class SchoolClockTests: XCTestCase {
         var a = Homework(subject: "А", text: "1", due: zero); a.optional = true
         let b = Homework(subject: "Б", text: "2", due: zero.addingTimeInterval(3600))
         XCTAssertEqual(SchoolClock.sorted([a, b], now: zero).first?.id, b.id)
+    }
+    func testEstimatesNeedSolutionAndRespectManualOverride() {
+        var h = Homework(subject: "История", text: "§ 5", due: zero)
+        h.estimate(using: [])
+        XCTAssertEqual(h.estimateMinutes, 0)
+        XCTAssertTrue(SchoolClock.plan(work: [h], blocks: [], start: zero).isEmpty)
+        h.state = .ready; h.solution = "Ответ"
+        h.estimate(using: [])
+        let first = h.estimateMinutes
+        h.solution = String(repeating: "текст ", count: 100)
+        h.estimate(using: [])
+        XCTAssertGreaterThan(h.estimateMinutes, first)
+        h.estimateMinutes = 11; h.manualMinutes = true
+        h.estimate(using: [])
+        XCTAssertEqual(h.estimateMinutes, 11)
+    }
+    func testOldSchoolEstimateIsNotTreatedAsRealTime() {
+        var sample = AppData()
+        sample.homework = [Homework(subject: "А", text: "1", due: zero, estimateMinutes: 20, origin: "СГО 73")]
+        sample.updateLegacyDurations()
+        XCTAssertEqual(sample.homework.first?.estimateMinutes, 0)
     }
     func testExactBoundaryDoesNotConflict() {
         var h = Homework(subject: "А", text: "1", due: zero); h.estimateMinutes = 10

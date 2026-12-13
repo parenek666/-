@@ -16,7 +16,9 @@ struct PlanView: View {
             let planned = store.plan
             let free = store.freeMinutes(around: planned, now: Date())
             Kicker("Свободно до 22:00 · \(free / 60) ч \(free % 60) мин").motionUpdate(free, numeric: true)
-            let skipped = store.pending.filter { h in !h.optional && !planned.contains { $0.homeworkID == h.id } }
+            let waiting = store.pending.filter { !$0.optional && $0.estimateMinutes == 0 }
+            if !waiting.isEmpty { Text("Пока без оценки · " + waiting.map(\.subject).joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
+            let skipped = store.pending.filter { h in !h.optional && h.estimateMinutes > 0 && !planned.contains { $0.homeworkID == h.id } }
             Text("\(planned.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }) мин").font(.largeTitle.bold()).foregroundStyle(store.data.preferences.accent)
             if !skipped.isEmpty { Text("Не помещается до 22:00 · " + skipped.map(\.subject).joined(separator: ", ")).foregroundStyle(.orange) }
             if store.data.personal.contains(where: { a in store.data.personal.contains { b in a.id != b.id && a.start < b.end && b.start < a.end } || store.effectiveLessons.contains { a.start < $0.end && $0.start < a.end } }) {

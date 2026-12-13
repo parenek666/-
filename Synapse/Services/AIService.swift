@@ -1,5 +1,16 @@
 import Foundation
 
+struct ProviderPause: LocalizedError {
+    let code: Int
+    var errorDescription: String? {
+        switch code {
+        case 401,403: return "API \(code). Проверьте адрес провайдера и ключ. Для TokenPlan нужен https://tokenplan.su/v1."
+        case 402: return "API 402. Проверьте баланс у провайдера."
+        case 429: return "API 429. Превышен лимит запросов. Продолжите позже."
+        default: return "API \(code). Проверьте адрес и ID модели."
+        }
+    }
+}
 struct AIReply {
     var text: String
     var usage: UsageRecord
@@ -43,6 +54,7 @@ actor AIService {
         let (bytes, response) = try await session.data(for: r)
         guard let http = response as? HTTPURLResponse else { throw SynapseError.message("Нет ответа от API") }
         guard (200..<300).contains(http.statusCode) else {
+            if [401,402,403,404,429].contains(http.statusCode) { throw ProviderPause(code: http.statusCode) }
             // Deliberately omit the response body: providers may echo submitted school data.
             throw SynapseError.message("API вернул \(http.statusCode). Проверь ключ, модель, баланс и поддержку Chat Completions.")
         }
@@ -64,6 +76,7 @@ actor AIService {
 struct SolutionPayload: Decodable {
     var solution: String
     var explanation: String
+    var extraWorkMinutes: Int?
     var needsClarification: Bool
     var question: String?
 }

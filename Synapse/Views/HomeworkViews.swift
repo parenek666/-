@@ -21,10 +21,25 @@ struct HomeworkView: View {
             let load = store.pending.filter { !$0.optional && $0.due < limit }
             let minutes = load.reduce(0) { $0 + $1.estimateMinutes }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(minutes)").monospacedDigit().motionUpdate(minutes, numeric: true).font(.system(size: 66, weight: .bold, design: .rounded)).foregroundStyle(store.data.preferences.accent)
+                Text(minutes == 0 && !load.isEmpty ? "—" : "\(minutes)").monospacedDigit().motionUpdate(minutes, numeric: true).font(.system(size: 66, weight: .bold, design: .rounded)).foregroundStyle(store.data.preferences.accent)
                 Text("мин").font(.title2)
+                let missing = load.filter { $0.estimateMinutes == 0 }.count
                 Spacer()
-                Kicker("На задания")
+                Kicker(missing == 0 ? "На задания" : "Без оценки · \(missing)")
+            }
+            if !store.automationEnabled {
+                AutomationControl()
+            } else if let reason = store.queuePause {
+                Text(reason).font(.footnote)
+                NavigationLink("Настроить подключение", destination: AISettingsView())
+            } else if store.tokensToday >= store.data.preferences.dailyTokenLimit {
+                Text("Достигнут дневной лимит ИИ").font(.footnote)
+            } else if store.remainingWork > 0 {
+                HStack { ProgressView(); Text("В очереди · \(store.remainingWork)").contentTransition(.numericText()) }
+                    .font(.subheadline)
+            }
+            if store.automationEnabled && store.pending.contains(where: { $0.state == .failed }) {
+                Button("Повторить задания с ошибкой") { store.retryQueue() }.disabled(store.aiBusy)
             }
             Picker("Период", selection: $range) { Text("Сегодня").tag(0); Text("До завтра").tag(1); Text("7 дней").tag(2) }.pickerStyle(.segmented)
             Text("Учтены и просроченные задания.").font(.caption).foregroundStyle(.secondary)
@@ -45,7 +60,7 @@ struct HomeworkView: View {
                             HStack {
                                 Text(h.subject).font(.synapse(20, .bold))
                                 Spacer()
-                                Text("≈ \(h.estimateMinutes) мин").font(.caption.monospacedDigit())
+                                Text(h.durationText).font(.caption.monospacedDigit())
                             }
                             Text(h.text).font(.body).lineLimit(3)
                             HStack {
@@ -79,6 +94,10 @@ struct HomeworkDetail: View {
         Screen(.detail) {
             if let h = item {
                 GlowTitle(text: h.subject)
+                if h.estimateMinutes > 0 {
+                    Label(h.durationText, systemImage: "clock").font(.headline)
+                    if let note = h.estimateNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                }
                 SectionBlock { Text(h.text).font(.synapse(17)); Text("До " + h.due.formatted(date: .abbreviated, time: .shortened)).font(.synapse(12)).foregroundStyle(.secondary); Text("Источник: " + h.origin).font(.synapse(11)).foregroundStyle(.secondary) }
                 if !h.error.isEmpty { SectionBlock { Label(h.state == .clarification ? "Нужно уточнение" : "Сообщение", systemImage: "info.circle"); Text(h.error).font(.synapse(14)).textSelection(.enabled) } }
                 HStack {
@@ -147,12 +166,12 @@ struct HomeworkEditor: View {
     @State private var selected: Set<String> = []
     var body: some View {
         Form {
-            Section("Условие") { TextField("Предмет", text: $subject).focused($focused, equals: .subject).submitLabel(.next).onSubmit { focused = .detail }; TextField("Что задано?", text: $text, axis: .vertical).focused($focused, equals: .detail).lineLimit(4...12); DatePicker("Срок", selection: $due); Stepper("Около \(minutes) минут", value: Binding(get: { minutes }, set: { minutes = $0; manualTime = true }), in: 5...240, step: 5) }
+            Section("Условие") { TextField("Предмет", text: $subject).focused($focused, equals: .subject).submitLabel(.next).onSubmit { focused = .detail }; TextField("Что задано?", text: $text, axis: .vertical).focused($focused, equals: .detail).lineLimit(4...12); DatePicker("Срок", selection: $due) }
+            Toggle("Указать время вручную", isOn: $manualTime)
+            if manualTime { Stepper("\(minutes) мин", value: $minutes, in: 1...240) }
             Picker("Сложность", selection: $difficulty) {
                 Text("Легко").tag(1); Text("Обычно").tag(2); Text("Сложно").tag(3)
             }
-            .onChange(of: difficulty) { _, _ in suggestDuration() }
-            .onChange(of: subject) { _, _ in suggestDuration() }
             Section { Toggle("Дополнительное ДЗ", isOn: $additional); Toggle("Необязательное", isOn: $optional) }
             Section("Материалы для решения") {
                 ForEach(store.data.materials) { m in Button { if selected.contains(m.id) { selected.remove(m.id) } else { selected.insert(m.id) } } label: { HStack { Text(m.title); Spacer(); if selected.contains(m.id) { Image(systemName: "checkmark") } } } }
@@ -161,7 +180,7 @@ struct HomeworkEditor: View {
         }.motionStage(.editor).navigationTitle(existing == nil ? "Новое задание" : "Изменить задание")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена", systemImage: "xmark") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Сохранить", systemImage: "checkmark") { save() }.disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
             .onAppear {
-                if let e = existing { subject = e.subject; text = e.text; due = e.due; optional = e.optional; additional = e.additional; minutes = e.estimateMinutes; difficulty = e.difficulty ?? 2; solution = e.solution; selected = Set(e.sourceIDs) }
+                if let e = existing { subject = e.subject; text = e.text; due = e.due; optional = e.optional; additional = e.additional; manualTime = e.manualMinutes == true; minutes = e.estimateMinutes > 0 ? min(e.estimateMinutes, 240) : 20; difficulty = e.difficulty ?? 2; solution = e.solution; selected = Set(e.sourceIDs) }
                 else {
                     text = initialText; subject = initialSubject
                     if quickEntry { focused = initialSubject.isEmpty ? .subject : .detail }
@@ -170,17 +189,14 @@ struct HomeworkEditor: View {
                 }
             }
     }
-    private func suggestDuration() {
-        guard existing == nil, !manualTime else { return }
-        let history = store.data.homework.filter { $0.state == .done && $0.subject == subject && ($0.difficulty ?? 2) == difficulty }.compactMap(\.spentSeconds).filter { $0 >= 60 }.suffix(5)
-        let typical = history.isEmpty ? [10, 20, 40][difficulty-1] : history.reduce(0,+) / history.count / 60
-        minutes = min(240, max(5, ((typical + 2) / 5) * 5))
-    }
     private func save() {
         var h = existing ?? Homework(subject: subject, text: text, due: due)
         let changed = h.subject != subject || h.text != text || Set(h.sourceIDs) != selected
-        h.subject = subject; h.text = text; h.due = due; h.optional = optional; h.additional = additional; h.estimateMinutes = minutes; h.difficulty = difficulty; h.sourceIDs = Array(selected); h.solution = solution
-        if changed && h.state != .done { h.state = .pending; h.solution = ""; h.explanation = ""; h.error = "" }
+        h.subject = subject; h.text = text; h.due = due; h.optional = optional; h.additional = additional; h.manualMinutes = manualTime; h.estimateMinutes = manualTime ? minutes : 0; h.difficulty = difficulty; h.sourceIDs = Array(selected); h.solution = solution
+        if changed && h.state != .done { h.invalidateSolution() }
+        else if h.state != .done && !h.solution.isEmpty { h.state = .ready; h.error = "" }
+        else if h.solution.isEmpty && h.state == .ready { h.invalidateSolution() }
+        h.estimate(using: store.data.homework)
         h.updatedAt = Date(); if existing?.origin == "СГО 73" && changed { h.origin = "СГО 73 · изменено вручную" }
         store.upsert(h); dismiss()
     }

@@ -19,6 +19,7 @@ struct FinishHomeworkIntent: AppIntent {
            snapshot.homeworkID == homeworkID {
             if let item = snapshot.queue?.first(where: { $0.id == homeworkID }) {
                 snapshot.minutes = max(0, (snapshot.minutes ?? 0) - item.minutes)
+                if item.minutes == 0 { snapshot.unestimated = max(0, (snapshot.unestimated ?? 0) - 1) }
                 if item.ready { snapshot.ready = max(0, snapshot.ready - 1) }
             }
             snapshot.queue?.removeAll { $0.id == homeworkID }
@@ -59,6 +60,10 @@ struct Entry: TimelineEntry {
     var tasks: [WidgetTask] { snapshot?.queue ?? [] }
     var count: Int { snapshot?.pending ?? 0 }
     var minutes: Int { snapshot?.minutes ?? 0 }
+    var durationText: String {
+        if (snapshot?.unestimated ?? 0) > 0 { return minutes == 0 ? "Без оценки" : "от \(minutes) мин" }
+        return "\(minutes) мин"
+    }
     var until: Date? { current?.end ?? next?.start }
     var immediate: Bool { (until?.timeIntervalSince(date) ?? 99999) <= 3600 }
     static func sample() -> Entry {

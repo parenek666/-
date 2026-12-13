@@ -71,7 +71,9 @@ struct Preferences: Codable {
     var visibleTabs: [Int]?
     var diaryMode: Bool?
     var diary: Bool { diaryMode == true }
-    var skin: ThemePreset { diary ? .mist : theme }
+    var diaryStyle: Int?
+    var inkIndex: Int { (0...4).contains(diaryStyle ?? -1) ? (diaryStyle ?? 0) : 0 }
+    var skin: ThemePreset { diary ? ([0, 4].contains(inkIndex) ? .mist : .noir) : theme }
     var sceneIndex: Int?
     var wallIndex: Int?
     var liveActivities = false
@@ -101,7 +103,7 @@ struct Homework: Codable, Identifiable, Equatable {
     var due: Date
     var optional = false
     var additional = false
-    var estimateMinutes = 20
+    var estimateMinutes = 0
     var state: WorkState = .pending
     var solution = ""
     var explanation = ""
@@ -113,6 +115,24 @@ struct Homework: Codable, Identifiable, Equatable {
     var updatedAt = Date()
     var spentSeconds: Int?
     var difficulty: Int?
+    var manualMinutes: Bool?
+    var extraWorkMinutes: Int?
+    var estimateNote: String?
+    var durationText: String {
+        if estimateMinutes > 0 { return (manualMinutes == true ? "" : "≈ ") + "\(estimateMinutes) мин" }
+        switch state {
+        case .solving: return "Решаю…"
+        case .clarification: return "Нужно условие"
+        case .failed: return "Нет оценки"
+        default: return "После решения"
+        }
+    }
+    static func total(_ tasks: [Homework]) -> String {
+        let n = tasks.reduce(0) { $0 + max(0, $1.estimateMinutes) }
+        let unknown = tasks.filter { $0.estimateMinutes <= 0 }.count
+        if n == 0 { return unknown == 0 ? "0 мин" : "Без оценки" }
+        return (unknown == 0 ? "≈ " : "от ") + "\(n) мин"
+    }
     var revisions: [Revision]?
     struct Revision: Codable, Equatable {
         var date: Date
@@ -159,6 +179,7 @@ struct SGOConnection: Codable {
     var yearID: Int?
     var studentName = ""
     var lastSync: Date?
+    var requiresSignIn: Bool?
     var message = "Не подключён"
 }
 struct FocusSession: Codable, Equatable {
@@ -241,7 +262,8 @@ enum SchoolClock {
         var plan: [PlanItem] = []
         let busy = blocks.sorted { $0.start < $1.start }
         for item in sorted(work, now: start).filter({ $0.state != .done && !$0.optional }) {
-            let duration = Double(max(5, item.estimateMinutes)) * 60
+            guard item.estimateMinutes > 0 else { continue }
+            let duration = Double(item.estimateMinutes) * 60
             var candidate = cursor
             while let conflict = busy.first(where: { candidate < $0.end && candidate.addingTimeInterval(duration) > $0.start }) {
                 candidate = conflict.end.addingTimeInterval(5 * 60)

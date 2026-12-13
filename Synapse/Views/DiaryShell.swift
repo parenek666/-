@@ -4,6 +4,8 @@ import SwiftUI
 struct SectionStack: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var reconnect = false
+    @State private var colors = false
     let tab: Int
     @Binding var pull: CGFloat
 
@@ -12,6 +14,11 @@ struct SectionStack: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header(p)
+                if store.data.school.requiresSignIn == true && (tab == 0 || tab == 4) {
+                    Button("Подтвердить вход в СГО", systemImage: "person.badge.key") { reconnect = true }
+                        .font(.subheadline).padding(.vertical, 7)
+                        .fullScreenCover(isPresented: $reconnect) { SchoolLogin() }
+                }
                 Group {
                     switch tab {
                     case 1: HomeworkView()
@@ -32,9 +39,10 @@ struct SectionStack: View {
     private func header(_ p: Preferences) -> some View {
         HStack(spacing: 6) {
             if p.diary {
-                Image(systemName: "book.closed.fill")
-                    .foregroundStyle(p.accent).font(.title3).padding(.trailing, 4)
-                    .accessibilityHidden(true)
+                Button { colors = true } label: {
+                    Image(systemName: "paintpalette.fill").font(.title3).frame(width: 44,height: 44)
+                }.accessibilityLabel("Цвет дневника")
+                .sheet(isPresented: $colors) { DiaryPicker().presentationDetents([.medium, .large]) }
             } else {
                 Button { store.tab = -1 } label: {
                     Image(systemName: "chevron.left").font(.body.bold())
@@ -55,9 +63,9 @@ struct SectionStack: View {
             }.accessibilityLabel("Поиск и команды")
         }
         .buttonStyle(InkPress())
-        .padding(.leading, p.diary ? 20 : 6).padding(.trailing, 10).padding(.vertical, 4)
+        .padding(.leading, 6).padding(.trailing, 10).padding(.vertical, 4)
         .contentShape(Rectangle())
-        .background(p.diary ? Color.white : p.paper)
+        .background(p.diary ? p.chrome : p.paper)
         .overlay(alignment: .bottom) { Divider() }
         .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { drag in
@@ -113,7 +121,7 @@ struct DiaryShell: View {
                             Text(Self.titles[i]).font(.caption2.weight(selected ? .semibold : .medium))
                                 .lineLimit(1).minimumScaleFactor(0.7)
                         }
-                        .foregroundStyle(selected ? p.accent : Color(hex: "58677D"))
+                        .foregroundStyle(selected ? p.accent : Color(hex: p.skin.light ? "58677D" : "A4B5CB"))
                         .padding(.vertical, 9)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
@@ -124,13 +132,15 @@ struct DiaryShell: View {
                             }
                         }
                     }.buttonStyle(InkPress())
+                    .modifier(BookmarkFlight(i: i, p: p))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .background(Color.white.ignoresSafeArea(edges: .bottom))
+            .background(p.chrome.ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) { Divider() }
         }
         .background(p.paper.ignoresSafeArea())
+        .animation(moving ? .easeInOut(duration: 0.92) : nil, value: p.inkIndex)
         .animation(moving ? .spring(duration: 0.32, bounce: 0.07) : nil, value: index)
     }
 }
@@ -171,6 +181,7 @@ private struct Portal: AnimatableModifier {
             .scaleEffect(x: 1 - k * (1 - width) + (horizontal ? pulse : -pulse),
                          y: 1 - k * (1 - height) + (horizontal ? -pulse : pulse), anchor: point)
             .rotation3DEffect(.degrees(Double(turn)), axis: (x: horizontal ? 0 : 1, y: horizontal ? 1 : 0, z: 0), anchor: point, perspective: 0.16)
+            .blur(radius: 2.4 * k * k)
             .opacity(Double(min(1, t * 1.65)))
     }
     static let widths: [CGFloat] = [0.56,0.82,0.64,0.48,0.7,0.83,0.72,0.62,0.95,0.74,0.84,0.92,0.54,0.90]
@@ -198,6 +209,7 @@ private struct PaperLift: AnimatableModifier {
                 .opacity(Double(min(1, k * 4)))
             }.allowsHitTesting(false)
         }
+        .blur(radius: 3 * k * k)
         .scaleEffect(x: 1 - 0.16 * k, y: 1 - 0.89 * k, anchor: .bottom)
         .rotation3DEffect(.degrees(-31 * Double(k)), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.28)
         .opacity(Double(min(1, t * 3)))
@@ -217,6 +229,7 @@ private struct PageTurn: AnimatableModifier {
             .rotation3DEffect(.degrees(Double(10 * k * direction)), axis: (x: 0, y: 1, z: 0),
                               anchor: direction > 0 ? .leading : .trailing, perspective: 0.22)
             .offset(x: direction * k * 44)
+            .blur(radius: 3.2 * sin(.pi * k))
             .opacity(Double(1 - k * k))
     }
 }

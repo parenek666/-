@@ -159,7 +159,7 @@ struct TodayView: View {
                         if let task = priority, p.homeWorkFirst != false || block == nil {
                             GlowTitle(text: task.subject, size: 38)
                             Text(task.text).lineLimit(3).font(.body).frame(maxWidth: .infinity, alignment: .leading)
-                            Text("около \(task.estimateMinutes) мин").motionUpdate(task.estimateMinutes, numeric: true).font(.title.bold()).foregroundStyle(p.accent)
+                            Text(task.durationText).motionUpdate(task.estimateMinutes, numeric: true).font(.title.bold()).foregroundStyle(p.accent)
                         } else if let block {
                             GlowTitle(text: block.title); Text(block.start, style: .time).font(.largeTitle.bold()).foregroundStyle(p.accent)
                         } else if let later {
@@ -181,7 +181,7 @@ struct TodayView: View {
                 if let priority {
                     SectionBlock {
                         Button { store.tab = 1 } label: {
-                            HStack { Kicker("Задания · \(tasks.count)"); Spacer(); Text("≈ \(tasks.reduce(0) { $0 + $1.estimateMinutes }) мин"); Image(systemName: "arrow.up.right") }
+                            HStack { Kicker("Задания · \(tasks.count)"); Spacer(); Text(Homework.total(tasks)); Image(systemName: "arrow.up.right") }
                         }
                         if current != nil || next != nil || p.homeWorkFirst == false {
                             NavigationLink { HomeworkDetail(id: priority.id) } label: {

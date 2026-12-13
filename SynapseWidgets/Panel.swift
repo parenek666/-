@@ -142,7 +142,7 @@ struct Panel: View {
             HStack {
                 Link(destination: Kind.tasks.url) {
                     HStack { tag("Домашние задания", "checklist"); Spacer()
-                        Text("\(e.count) · \(e.minutes) мин").font(.system(size: 13, weight: .semibold)) }
+                        Text("\(e.count) · \(e.durationText)").font(.system(size: 13, weight: .semibold)) }
                 }
             }
             firstTask
@@ -205,7 +205,7 @@ struct Panel: View {
     private var work: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack { tag("Задания", "checklist"); Spacer(); if !small { badge(.add, "plus") } }
-            headline("\(e.count) · \(e.minutes) мин", size: small ? 20 : 26)
+            headline("\(e.count) · \(e.durationText)", size: small ? 20 : 26)
             if small {
                 Text(e.tasks.first?.subject ?? (e.snapshot == nil ? "Откройте приложение" : "Готово"))
                     .font(.callout.bold()).lineLimit(1)
@@ -220,7 +220,7 @@ struct Panel: View {
                             Text(item.title).font(.system(size: 13)).opacity(0.7).privacySensitive()
                         }.lineLimit(1)
                         Spacer()
-                        Text("\(item.minutes) мин").font(.caption).foregroundStyle(accent)
+                        Text(item.minutes > 0 ? "\(item.minutes) мин" : "—").font(.caption).foregroundStyle(accent)
                     }
                 }
             }
@@ -248,7 +248,7 @@ struct Panel: View {
             Spacer(minLength: 1)
             switch kind {
             case .load:
-                headline("\(e.minutes) мин", size: 36)
+                headline("\(e.durationText)", size: 36)
                 Text("Заданий · \(e.count)").font(.caption.bold())
                 if let ready = e.snapshot?.ready { Text("Решений · \(ready)").font(.caption).opacity(0.7) }
             case .next:
@@ -288,7 +288,7 @@ struct Panel: View {
         switch kind {
         case .school: return e.active?.subject ?? state
         case .next: return e.next?.subject ?? kind.title
-        case .load: return "Задания · \(e.minutes) мин"
+        case .load: return "Задания · \(e.durationText)"
         default: return kind.title
         }
     }

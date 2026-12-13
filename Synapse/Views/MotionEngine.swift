@@ -125,7 +125,7 @@ private struct Arrival: ViewModifier {
     let index: Int
     let row: Bool
     func body(content: Content) -> some View {
-        let enabled = MotionEngine.allowed(store.data.preferences, reduced) && !store.data.preferences.diary
+        let enabled = MotionEngine.allowed(store.data.preferences, reduced)
         let atStart = enabled && !entered
         let e = stage.entry
         let strength: CGFloat = row ? 0.43 : 0.32
@@ -140,6 +140,7 @@ private struct Arrival: ViewModifier {
             .rotation3DEffect(.degrees(atStart && row ? e.angle * 0.3 : 0),
                               axis: (x: 1, y: 0.24, z: 0), anchor: .top, perspective: 0.26)
             .offset(x: atStart ? e.x * strength : 0, y: atStart ? (e.y + (row ? 8 : 0)) * strength : 0)
+            .blur(radius: atStart && row ? 1.65 : 0)
             .animation(enabled ? anim : nil, value: entered)
             .onAppear { entered = true }
             .environment(\.motionStage, stage)

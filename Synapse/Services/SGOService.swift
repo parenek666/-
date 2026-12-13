@@ -1,6 +1,9 @@
 import Foundation
 import WebKit
 
+struct SchoolLoginRequired: LocalizedError {
+    var errorDescription: String? { "СГО запросил подтверждение входа. Сохранённые уроки и ДЗ доступны." }
+}
 struct SGOImport {
     var students: [SchoolIdentity]
     var studentID: Int
@@ -40,7 +43,16 @@ final class SGOService {
             request.setValue(Self.base.absoluteString + "/", forHTTPHeaderField: "Referer")
             let (d, res) = try await session.data(for: request)
             guard let http = res as? HTTPURLResponse else { throw SynapseError.message("СГО не ответил") }
-            if http.statusCode == 401 || http.statusCode == 403 { throw SynapseError.message("Сессия СГО истекла. Войди снова через Госуслуги.") }
+            if http.statusCode == 401 || (300..<400).contains(http.statusCode) { throw SchoolLoginRequired() }
+            if http.statusCode == 403 { throw SynapseError.message("СГО ограничил доступ. Проверьте профиль ученика на портале.") }
+            // Persist only the portal's own successful cookie rotations, with original expiry.
+            if (200..<300).contains(http.statusCode), let url = http.url, url.host == Self.host,
+               let fields = http.allHeaderFields as? [String:String] {
+                for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+                where cookie.domain == Self.host || cookie.domain == "." + Self.host {
+                    await WKWebsiteDataStore.default().httpCookieStore.setCookie(cookie)
+                }
+            }
             guard (200..<300).contains(http.statusCode), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw SynapseError.message("СГО изменил API или временно недоступен (\(http.statusCode)). Сохранённые данные доступны офлайн.") }
             return o
         }

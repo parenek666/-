@@ -93,13 +93,14 @@ final class RebirthTests: XCTestCase {
             sample.preferences.diaryMode = theme == .mist
             sample.preferences.apply(theme)
             for tab in 0...(theme == .mist ? 4 : 6) {
+                if theme == .mist { sample.preferences.diaryStyle = tab % 5 }
                 let model = AppStore(preview: sample)
                 model.tab = tab
                 if tab == 5 { model.data.preferences.onboarded = false }
                 if tab == 6 { model.data.focus = FocusSession(goal: "", duration: 300, remaining: 300, deadline: now.addingTimeInterval(300)) }
                 let view = Group {
                     if tab == 6 { FocusView() } else { RootView() }
-                }.environmentObject(model).environment(\.colorScheme, theme.light ? .light : .dark)
+                }.environmentObject(model).environment(\.colorScheme, sample.preferences.skin.light ? .light : .dark)
                     .environment(\.dynamicTypeSize, theme.light ? .xxLarge : .large)
                 let controller = UIHostingController(rootView: view)
                 let window = UIWindow(frame: CGRect(x: 0, y: 0, width: theme.light ? 375 : 393, height: theme.light ? 812 : 852))
