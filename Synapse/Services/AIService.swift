@@ -125,7 +125,7 @@ actor AIService {
             }
         }
         guard let (text,obj) = result else { throw URLError(.badServerResponse) }
-        let usage = obj?["usage"] as? [String: Any]
+        let usage = obj["usage"] as? [String: Any]
         let input = (usage?["prompt_tokens"] as? Int) ?? inputEstimate
         let output = (usage?["completion_tokens"] as? Int) ?? max(1, text.utf8.count / 3)
         if reuse && json && (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil {
@@ -150,7 +150,8 @@ struct SolutionPayload: Decodable {
         solution = try c.decodeIfPresent(String.self, forKey: .solution) ?? ""
         explanation = try c.decodeIfPresent(String.self, forKey: .explanation) ?? ""
         extraWorkMinutes = try c.decodeIfPresent(Int.self, forKey: .extraWorkMinutes)
-        needsClarification = try c.decodeIfPresent(Bool.self, forKey: .needsClarification) ?? (solution.isEmpty && question != nil)
+        let missing = solution.isEmpty && question != nil
+        needsClarification = try c.decodeIfPresent(Bool.self, forKey: .needsClarification) ?? missing
     }
 }
 struct SchedulePayload: Decodable {
@@ -165,13 +166,4 @@ struct MaterialSuggestion: Decodable {
     var dueDate: String?
     var confidence: Double
     var question: String?
-    enum CodingKeys: String, CodingKey { case solution, explanation, extraWorkMinutes, needsClarification, question }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        question = try c.decodeIfPresent(String.self, forKey: .question)
-        solution = try c.decodeIfPresent(String.self, forKey: .solution) ?? ""
-        explanation = try c.decodeIfPresent(String.self, forKey: .explanation) ?? ""
-        extraWorkMinutes = try c.decodeIfPresent(Int.self, forKey: .extraWorkMinutes)
-        needsClarification = try c.decodeIfPresent(Bool.self, forKey: .needsClarification) ?? (solution.isEmpty && question != nil)
-    }
 }
